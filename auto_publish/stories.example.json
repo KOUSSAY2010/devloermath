@@ -1,0 +1,27 @@
+[
+  {
+    "id": "story-example-1",
+    "slug": "example-story",
+    "title": "Example Catchy Title",
+    "hook": "Opening hook sentence.",
+    "script": "Full 100-120 word voiceover narration ending with like, comment, and subscribe!",
+    "theme": "city",
+    "seconds": 40,
+    "description": "Short engaging description with emojis.",
+    "hashtags": [
+      "#shorts",
+      "#science",
+      "#facts"
+    ],
+    "tags": [
+      "shorts",
+      "science",
+      "facts"
+    ],
+    "captions": [
+      "example",
+      "story",
+      "science"
+    ]
+  }
+]

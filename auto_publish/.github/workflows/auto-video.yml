@@ -1,0 +1,106 @@
+name: Automated 3D Cinematic Shorts Production
+
+on:
+  schedule:
+    - cron: '0 8,20 * * *' # Exactly 2 runs per day at 08:00 and 20:00 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: production-video-pipeline
+  cancel-in-progress: false
+
+jobs:
+  produce-video:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: 8
+          run_install: false
+
+      - name: Install System Dependencies (FFmpeg, Python & Chrome Libs)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg python3 python3-pip libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libasound2t64 || sudo apt-get install -y ffmpeg python3 python3-pip libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libasound2
+          python3 -m pip install --break-system-packages edge-tts || pip3 install edge-tts || true
+
+      - name: Cache Remotion Dependencies & Browser
+        id: remotion-cache
+        uses: actions/cache@v4
+        with:
+          path: the  project/video/01_topic-name/05_project/node_modules
+          key: ${{ runner.os }}-remotion-deps-${{ hashFiles('the  project/video/01_topic-name/05_project/package.json') }}
+
+      - name: Install Remotion Project Dependencies
+        if: steps.remotion-cache.outputs.cache-hit != 'true'
+        working-directory: the  project/video/01_topic-name/05_project
+        run: |
+          npm install
+          npx remotion browser ensure || true
+
+      - name: Install Test Validation & Node Syntax
+        working-directory: the  project
+        run: |
+          node -c "video/pipeline.mjs"
+          node -c "video/audio_validator.mjs"
+
+      - name: Run Production Pipeline
+        working-directory: the  project
+        env:
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          node "video/pipeline.mjs" --once
+
+      - name: Verify Export Artifact Structure & MP4
+        working-directory: the  project
+        run: |
+          python3 -c "
+          import os, glob
+          exports_dir = 'video/exports'
+          os.makedirs(exports_dir, exist_ok=True)
+          exports = glob.glob(os.path.join(exports_dir, '*.mp4'))
+          print(f'📦 Found {len(exports)} export(s) in {exports_dir}')
+          if exports:
+              latest = max(exports, key=os.path.getmtime)
+              size = os.path.getsize(latest)
+              print(f'🎬 Latest export: {latest} ({size} bytes)')
+              if size == 0:
+                  raise SystemExit('❌ Error: Exported MP4 file is empty (0 bytes)!')
+          "
+
+      - name: Upload Video Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinematic-short-mp4
+          path: the  project/video/exports/*.mp4
+
+      - name: Publish to YouTube Shorts (If Secrets Configured)
+        working-directory: the  project
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          YOUTUBE_PRIVACY: ${{ vars.YOUTUBE_PRIVACY || 'public' }}
+        run: |
+          python3 "scripts/upload_youtube.py" "video/exports/latest_metadata.json"
+
+      - name: Commit and Push State (Protected)
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add "the  project/pipeline_state.json" "the  project/stories.json" || true
+          git diff --cached --quiet || git commit -m "chore: update pipeline state [skip ci]" || echo "No changes to commit"
+          git push origin HEAD || true

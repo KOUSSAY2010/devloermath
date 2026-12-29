@@ -1,0 +1,88 @@
+{
+  "channel": "Devloer Math",
+  "handle": "@DevloerMath",
+  "botUsername": "@devloermathbot",
+  "repo": "KOUSSAY2010/devloermath",
+  "workflow": "devloermath-video.yml",
+  "video": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "targetDurationSec": 28,
+    "backgroundColor": "#141618",
+    "gridColor": "#2F353B",
+    "primaryCurveColor": "#4ECDC4",
+    "secondaryCurveColor": "#A3B18A",
+    "accentColor": "#F4F1DE",
+    "sceneClassName": "DevloerMathScene"
+  },
+  "audio": {
+    "mode": "silent_with_chalk_sfx",
+    "voiceover": false,
+    "chalkVolume": 0.14,
+    "sampleRate": 44100
+  },
+  "thumbnail": {
+    "captureRatio": 0.65,
+    "filename": "thumbnail.jpg"
+  },
+  "youtube": {
+    "privacyStatus": "public",
+    "categoryId": "27",
+    "metadataPreset": "en"
+  },
+  "defaultHashtagsAr": [
+    "#shorts",
+    "#رياضيات",
+    "#الرياضيات",
+    "#هندسة",
+    "#علوم_الحاسوب",
+    "#خوارزميات",
+    "#تفاضل_وتكامل",
+    "#manim",
+    "#devloermath",
+    "#visualmath"
+  ],
+  "defaultTagsAr": [
+    "رياضيات",
+    "رسوم متحركة رياضية",
+    "تفاضل وتكامل",
+    "علوم الحاسوب",
+    "خوارزميات",
+    "هندسة بصرية",
+    "manim",
+    "devloer math",
+    "math animation"
+  ],
+  "defaultHashtags": [
+    "#shorts",
+    "#math",
+    "#mathematics",
+    "#manim",
+    "#computerscience",
+    "#calculus",
+    "#algorithms",
+    "#visualmath",
+    "#mathanimation",
+    "#devloermath",
+    "#stem",
+    "#geometry",
+    "#linearalgebra",
+    "#science"
+  ],
+  "defaultTags": [
+    "math animation",
+    "manim",
+    "visual math",
+    "computer science",
+    "calculus visualization",
+    "math shorts",
+    "devloer math",
+    "satisfying math",
+    "curve animation",
+    "differential equations",
+    "taylor series",
+    "stem shorts",
+    "chalkboard math"
+  ]
+}

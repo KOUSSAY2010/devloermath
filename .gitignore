@@ -1,0 +1,23 @@
+# Secrets & local env files (NEVER commit)
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Dependencies & caches
+node_modules/
+.vercel/
+.agent-cache/
+__pycache__/
+*.pyc
+
+# Generated media & temp render outputs
+devloermath/media/
+devloermath/output/*.mp4
+devloermath/output/*.wav
+devloermath/output/*.jpg
+devloermath/output/generated_scene.py
+devloermath/output/latest_metadata.json
+auto_publish/video/exports/
