@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -6,6 +7,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VALIDATOR_PATH = path.join(__dirname, "validate_manim_scene.py");
 const FALLBACK_SCENE_PATH = path.resolve(__dirname, "..", "scenes", "fallback_scene.py");
+const FALLBACK_LONG_SCENE_PATH = path.resolve(__dirname, "..", "scenes", "fallback_long_scene.py");
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
 
 function getPythonBin() {
@@ -36,6 +38,94 @@ function parseJsonLoose(raw) {
   const cleaned = stripCodeFences(raw);
   const match = cleaned.match(/\{[\s\S]*\}/);
   return JSON.parse(match ? match[0] : cleaned);
+}
+
+const CONCEPT_STOPWORDS = new Set([
+  "a", "an", "and", "as", "at", "by", "for", "from", "how", "in", "into", "is", "it",
+  "of", "on", "or", "the", "to", "with", "math", "mathematics", "visual", "visualization",
+  "animation", "animated", "chalkboard", "curve", "curves", "deep", "dive", "shorts",
+  "video", "explained", "explaining", "step", "beauty", "geometry", "calculus", "cs",
+]);
+
+const CONCEPT_SYNONYMS = new Map([
+  ["oscillations", "oscillation"],
+  ["oscillating", "oscillation"],
+  ["waves", "wave"],
+  ["harmonics", "harmonic"],
+  ["epicycles", "epicycle"],
+  ["fractals", "fractal"],
+  ["derivatives", "derivative"],
+  ["integrals", "integral"],
+  ["spirals", "spiral"],
+  ["equations", "equation"],
+  ["decaying", "decay"],
+  ["damping", "damped"],
+  ["exponentially", "exponential"],
+  ["fouriers", "fourier"],
+  ["transforms", "transform"],
+  ["series", "series"],
+]);
+
+export function normalizeConceptTokens(text) {
+  const words = String(text || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]+/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => CONCEPT_SYNONYMS.get(w) || w)
+    .filter((w) => w.length >= 2 && !CONCEPT_STOPWORDS.has(w));
+  return [...new Set(words)].sort();
+}
+
+export function buildTopicFingerprint({ title = "", slug = "", equation = "", summary = "" } = {}) {
+  const tokens = normalizeConceptTokens(`${title} ${slug.replace(/-/g, " ")} ${summary}`);
+  const normalizedTopic = tokens.join(" ");
+  const eqNorm = String(equation || "").replace(/\s+/g, "").toLowerCase();
+  const hashInput = `${normalizedTopic}|${eqNorm}`;
+  const topicHash = crypto.createHash("sha256").update(hashInput).digest("hex").slice(0, 16);
+  return { tokens, normalizedTopic, topicHash };
+}
+
+export function isNearDuplicateTopic(
+  candidate,
+  { usedSlugs = [], usedTitles = [], usedTopics = [], topicHashes = [] } = {}
+) {
+  const candSlug = normalizeSlug(candidate?.slug || "");
+  const candTitle = String(candidate?.title || "").trim().toLowerCase();
+  const fp = buildTopicFingerprint(candidate);
+
+  if (candSlug && usedSlugs.some((s) => normalizeSlug(s) === candSlug)) {
+    return { duplicate: true, reason: `exact slug match (${candSlug})`, fp };
+  }
+  if (candTitle && usedTitles.some((t) => String(t).trim().toLowerCase() === candTitle)) {
+    return { duplicate: true, reason: `exact title match`, fp };
+  }
+  if (fp.topicHash && topicHashes.includes(fp.topicHash)) {
+    return { duplicate: true, reason: `exact topicHash match (${fp.topicHash})`, fp };
+  }
+
+  if (fp.tokens.length >= 2) {
+    const candSet = new Set(fp.tokens);
+    for (const prev of usedTopics) {
+      const prevTokens = normalizeConceptTokens(prev);
+      if (prevTokens.length < 2) continue;
+      let overlap = 0;
+      for (const tok of candSet) {
+        if (prevTokens.includes(tok)) overlap++;
+      }
+      const unionSize = new Set([...candSet, ...prevTokens]).size;
+      const jaccard = unionSize > 0 ? overlap / unionSize : 0;
+      if (jaccard >= 0.65) {
+        return {
+          duplicate: true,
+          reason: `near-duplicate topic (${Math.round(jaccard * 100)}% overlap with "${prev}")`,
+          fp,
+        };
+      }
+    }
+  }
+
+  return { duplicate: false, reason: null, fp };
 }
 
 export function normalizeSlug(raw) {
@@ -172,10 +262,14 @@ async function callGeminiJson(
   throw lastError || new Error("Gemini API call failed after retries.");
 }
 
-export function validateManimSceneFile(scenePath) {
+export function validateManimSceneFile(scenePath, minDurationSec = 32) {
   const pythonBin = getPythonBin();
+  const args = [VALIDATOR_PATH, scenePath];
+  if (minDurationSec > 0) {
+    args.push("--min-duration", String(minDurationSec));
+  }
   try {
-    const stdout = execFileSync(pythonBin, [VALIDATOR_PATH, scenePath], {
+    const stdout = execFileSync(pythonBin, args, {
       encoding: "utf8",
     });
     return JSON.parse(stdout.trim());
@@ -192,6 +286,7 @@ export function validateManimSceneFile(scenePath) {
       valid: false,
       errors: [err.message || "Manim scene validation failed."],
       scene_classes: [],
+      estimated_duration_sec: 0,
     };
   }
 }
@@ -201,26 +296,70 @@ export async function generateManimScene({
   config,
   usedSlugs = [],
   usedTitles = [],
+  usedTopics = [],
+  topicHashes = [],
   topicHint = "",
   outputScenePath,
   useFallbackOnly = false,
+  mode = "short",
+  durationMin = 5,
 }) {
-  const sceneClass = config.video?.sceneClassName || "DevloerMathScene";
-  const targetDuration = config.video?.targetDurationSec || 28;
+  const isLong = mode === "long";
+  const longCfg = config.longForm || {};
+  const sceneClass = isLong
+    ? longCfg.sceneClassName || "DevloerMathLongScene"
+    : config.video?.sceneClassName || "DevloerMathScene";
+  const targetDuration = isLong
+    ? Math.max(180, Math.min(720, Number(durationMin || longCfg.defaultDurationMin || 5) * 60))
+    : config.video?.targetDurationSec || 40;
+  const minDurationSec = isLong
+    ? longCfg.minDurationSec || 180
+    : config.video?.minDurationSec || 32;
+  const fallbackSourcePath = isLong ? FALLBACK_LONG_SCENE_PATH : FALLBACK_SCENE_PATH;
+
+  const baseFallback = isLong
+    ? {
+        baseSlug: "fourier-harmonics-damped-deep-dive",
+        title: "Fourier Harmonics & Damped Oscillations — Visual Deep Dive",
+        equation: "f_N(x) = e^{-0.18|x|} \\sum_{k=1}^{N} \\frac{\\sin((2k-1)x)}{2k-1}",
+        summary:
+          "A 16:9 multi-chapter chalkboard deep dive exploring Fourier square-wave harmonics, exponential damping, and tangent derivative slopes.",
+        sceneClassName: "DevloerMathLongScene",
+      }
+    : {
+        baseSlug: "damped-wave-envelope",
+        title: "Damped Harmonic Wave & Exponential Envelope",
+        equation: "y = e^{-0.22|x|} \\sin(2.4x)",
+        summary:
+          "A 40-second chalkboard visualization exploring how an exponential decay envelope constrains a harmonic sine wave, complete with a moving tangent derivative readout and local peak callout.",
+        sceneClassName: "DevloerMathScene",
+      };
+
+  const fallbackDup = isNearDuplicateTopic(
+    { slug: baseFallback.baseSlug, ...baseFallback },
+    { usedSlugs, usedTitles, usedTopics, topicHashes }
+  );
   const fallbackConcept = {
-    slug: ensureUniqueSlug("damped-wave-envelope", usedSlugs),
-    title: "Damped Harmonic Wave & Exponential Envelope",
-    equation: "y = e^{-0.22|x|} \\sin(2.4x)",
-    summary:
-      "A silent chalkboard visualization showing how an exponential decay envelope constrains a harmonic sine wave.",
-    sceneClassName: "DevloerMathScene",
+    slug: ensureUniqueSlug(baseFallback.baseSlug, usedSlugs),
+    title: baseFallback.title,
+    equation: baseFallback.equation,
+    summary: baseFallback.summary,
+    sceneClassName: baseFallback.sceneClassName,
     source: "fallback",
+    topicFingerprint: fallbackDup.fp,
+    fallbackReused: fallbackDup.duplicate,
+    fallbackNote: fallbackDup.duplicate
+      ? `Built-in fallback concept already used (${fallbackDup.reason}); add GEMINI_API_KEY for fresh unique topics.`
+      : null,
   };
 
   if (useFallbackOnly || !apiKey) {
+    if (fallbackConcept.fallbackReused) {
+      console.warn(`⚠️ [Deduplication] ${fallbackConcept.fallbackNote}`);
+    }
     fs.mkdirSync(path.dirname(outputScenePath), { recursive: true });
-    fs.copyFileSync(FALLBACK_SCENE_PATH, outputScenePath);
-    const validation = validateManimSceneFile(outputScenePath);
+    fs.copyFileSync(fallbackSourcePath, outputScenePath);
+    const validation = validateManimSceneFile(outputScenePath, minDurationSec);
     if (!validation.valid) {
       throw new Error(`Fallback scene failed validation: ${validation.errors.join("; ")}`);
     }
@@ -233,18 +372,35 @@ export async function generateManimScene({
     };
   }
 
-  const prompt = `You are a visual math & computer science animator creating vertical 9:16 silent animations in Manim Community Edition for @DevloerMath.
+  const aspectPrompt = isLong
+    ? `creating horizontal 16:9 (1920x1080) long-form chalkboard deep-dive animations in Manim Community Edition for @DevloerMath.`
+    : `creating vertical 9:16 silent animations in Manim Community Edition for @DevloerMath.`;
+  const frameReq = isLong
+    ? `1. Pixel size 1920x1080, frame_width=16, frame_height=9, background_color="${config.video?.backgroundColor || "#141618"}".`
+    : `1. Pixel size 1080x1920, frame_width=9, frame_height=16, background_color="${config.video?.backgroundColor || "#141618"}".`;
+  const pacingReq = isLong
+    ? `4. STRICT MULTI-CHAPTER PACING: Total animation duration MUST be around ${targetDuration} seconds (~${Math.round(targetDuration / 60)} minutes, strictly >= ${minDurationSec}s). Use explicit numeric run_time=... on every self.play(...) and self.wait(...) across 5 chapters (Intro, Step-by-step build-up, Key transformation, Tangent/parameter exploration, Summary & @DevloerMath outro).`
+    : `4. STRICT MULTI-BEAT PACING: Total animation duration MUST be strictly between 35 and 45 seconds (target ~${targetDuration}s, NEVER a short 8s clip). Use explicit numeric run_time=... on every self.play(...) and self.wait(...) across 4 beats:
+   - Beat 1 (~8s): Chalkboard grid, title, equation, axes & reference envelope/guide intro
+   - Beat 2 (~10s): Main mathematical curve/algorithm trace
+   - Beat 3 (~14s): Moving ValueTracker tangent/derivative/key-point callout animation
+   - Beat 4 (~8s): Insight summary text, @DevloerMath footer, and calm hold/loop outro`;
+
+  const buildPrompt = (extraExclusion = "") => `You are a visual math & computer science animator ${aspectPrompt}
 No voiceover! Pure chalkboard visual elegance (like 3Blue1Brown meets minimal blackboard geometry).
 
 Create a brand-new, mathematically accurate curve/geometry/CS animation concept${topicHint ? ` focused on: "${topicHint}"` : ""}.
-Avoid repeating these previous slugs: ${JSON.stringify(usedSlugs.slice(-40))}.
-Avoid repeating these previous titles: ${JSON.stringify(usedTitles.slice(-40))}.
+STRICT DEDUPLICATION — DO NOT repeat or paraphrase any of these previously covered topics, slugs, or titles (across both Shorts and Long-Form):
+- Previous slugs: ${JSON.stringify(usedSlugs.slice(-40))}
+- Previous titles: ${JSON.stringify(usedTitles.slice(-40))}
+- Covered concept fingerprints: ${JSON.stringify(usedTopics.slice(-40))}
+${extraExclusion ? `- Rejected near-duplicate on last attempt: ${extraExclusion}. Pick a COMPLETELY different math/CS domain!` : ""}
 
 Strict Manim CE requirements:
-1. Pixel size 1080x1920, frame_width=9, frame_height=16, background_color="${config.video?.backgroundColor || "#141618"}".
+${frameReq}
 2. Palette: background "${config.video?.backgroundColor || "#141618"}", grid "#2E343B", primary curve "${config.video?.primaryCurveColor || "#4ECDC4"}", secondary "${config.video?.secondaryCurveColor || "#A3B18A"}", text "${config.video?.accentColor || "#F4F1DE"}".
 3. Define class ${sceneClass}(Scene): with construct(self).
-4. Total animation duration roughly ${targetDuration} seconds.
+${pacingReq}
 5. Allowed imports ONLY: manim, math, cmath, numpy, random, itertools, functools, typing, colorsys.
 6. NEVER import os, sys, subprocess, pathlib, urllib, requests, or call eval/exec/open.
 7. Include a clean title at top, formula via MathTex or Text, main animated curve/diagram, optional ValueTracker moving dot/tangent, and subtle "@DevloerMath" footer.
@@ -259,24 +415,52 @@ Return ONLY valid JSON with this exact shape:
   "code": "Complete runnable Python Manim CE script"
 }`;
 
-  let generated = null;
-  try {
-    generated = await callGeminiJson(apiKey, prompt, { temperature: 0.9 });
-  } catch (err) {
-    console.warn(`⚠️ [Gemini Scene] Generation failed, using verified fallback: ${err.message}`);
-  }
+  let accepted = null;
+  let extraExclusion = "";
 
-  if (generated?.code && typeof generated.code === "string") {
+  for (let genAttempt = 0; genAttempt < 2; genAttempt++) {
+    let generated = null;
+    try {
+      generated = await callGeminiJson(apiKey, buildPrompt(extraExclusion), { temperature: 0.9 });
+    } catch (err) {
+      console.warn(`⚠️ [Gemini Scene] Attempt ${genAttempt + 1} failed: ${err.message}`);
+      break;
+    }
+
+    if (!generated?.code || typeof generated.code !== "string") {
+      continue;
+    }
+
+    const dupCheck = isNearDuplicateTopic(generated, {
+      usedSlugs,
+      usedTitles,
+      usedTopics,
+      topicHashes,
+    });
+    if (dupCheck.duplicate && !topicHint) {
+      console.warn(
+        `⚠️ [Deduplication] Gemini generated near-duplicate (${dupCheck.reason}); retrying with stricter exclusion...`
+      );
+      extraExclusion = `${generated.title} (${dupCheck.reason})`;
+      continue;
+    }
+
     fs.mkdirSync(path.dirname(outputScenePath), { recursive: true });
     fs.writeFileSync(outputScenePath, generated.code, "utf8");
-    const validation = validateManimSceneFile(outputScenePath);
+    const validation = validateManimSceneFile(outputScenePath, minDurationSec);
     if (validation.valid) {
       const uniqueSlug = ensureUniqueSlug(generated.slug || `math-curve-${Date.now()}`, usedSlugs);
       const rawTitle = String(generated.title || "Visual Math Animation").trim();
       const dupTitle = usedTitles.some((t) => String(t).trim().toLowerCase() === rawTitle.toLowerCase());
       const finalTitle = dupTitle ? `${rawTitle} (${uniqueSlug})` : rawTitle;
+      const fp = buildTopicFingerprint({
+        title: finalTitle,
+        slug: uniqueSlug,
+        equation: generated.equation || "",
+        summary: generated.summary || "",
+      });
 
-      return {
+      accepted = {
         concept: {
           slug: uniqueSlug,
           title: finalTitle,
@@ -284,21 +468,31 @@ Return ONLY valid JSON with this exact shape:
           summary: String(generated.summary || "").trim(),
           sceneClassName: validation.scene_classes[0] || sceneClass,
           source: "gemini",
+          topicFingerprint: fp,
+          fallbackReused: false,
         },
         scenePath: outputScenePath,
         sceneClassName: validation.scene_classes[0] || sceneClass,
         validation,
         usedFallback: false,
       };
+      break;
     }
     console.warn(
-      `⚠️ [Manim Validator] Gemini scene rejected (${validation.errors.join(" | ")}). Switching to verified fallback.`
+      `⚠️ [Manim Validator] Gemini scene rejected (${validation.errors.join(" | ")}).`
     );
   }
 
+  if (accepted) {
+    return accepted;
+  }
+
+  if (fallbackConcept.fallbackReused) {
+    console.warn(`⚠️ [Deduplication] ${fallbackConcept.fallbackNote}`);
+  }
   fs.mkdirSync(path.dirname(outputScenePath), { recursive: true });
-  fs.copyFileSync(FALLBACK_SCENE_PATH, outputScenePath);
-  const validation = validateManimSceneFile(outputScenePath);
+  fs.copyFileSync(fallbackSourcePath, outputScenePath);
+  const validation = validateManimSceneFile(outputScenePath, minDurationSec);
   if (!validation.valid) {
     throw new Error(`Fallback scene failed validation: ${validation.errors.join("; ")}`);
   }
@@ -317,11 +511,18 @@ export async function generatePostRenderMetadata({
   concept,
   durationSec,
   metadataPreset = "en",
+  mode = "short",
 }) {
+  const isLong = mode === "long";
   const preset = normalizeMetadataPreset(metadataPreset);
-  const defaultEnTags = config.defaultTags || ["math animation", "manim", "visual math", "devloer math"];
+  const longCfg = config.longForm || {};
+  const defaultEnTags = isLong
+    ? longCfg.defaultTags || ["math animation", "manim", "visual math", "devloer math"]
+    : config.defaultTags || ["math animation", "manim", "visual math", "devloer math"];
   const defaultArTags = config.defaultTagsAr || ["رياضيات", "رسوم متحركة رياضية", "manim", "devloer math"];
-  const defaultEnHashes = config.defaultHashtags || ["#shorts", "#math", "#manim", "#visualmath", "#devloermath"];
+  const defaultEnHashes = isLong
+    ? longCfg.defaultHashtags || ["#math", "#manim", "#visualmath", "#devloermath"]
+    : config.defaultHashtags || ["#shorts", "#math", "#manim", "#visualmath", "#devloermath"];
   const defaultArHashes = config.defaultHashtagsAr || ["#shorts", "#رياضيات", "#manim", "#devloermath"];
 
   const fallbackHashtags =
@@ -338,8 +539,9 @@ export async function generatePostRenderMetadata({
         ? sanitizeYouTubeTags([...defaultEnTags.slice(0, 10), ...defaultArTags.slice(0, 8)], defaultEnTags)
         : sanitizeYouTubeTags(defaultEnTags);
 
-  const fallbackTitle =
-    preset === "ar"
+  const fallbackTitle = isLong
+    ? `${concept.title} 📐`.slice(0, 100)
+    : preset === "ar"
       ? `جمال الرياضيات: ${concept.title} 📐 #Shorts`.slice(0, 100)
       : `${concept.title} 📐 #Shorts`.slice(0, 100);
 
@@ -391,7 +593,11 @@ export async function generatePostRenderMetadata({
         ? "Write a short English title (with optional concise Arabic hook) and a bilingual description (2 concise English sentences + 2 concise Arabic sentences). Mix focused English & Arabic math hashtags."
         : "Write title and description in clean, minimal English suited for a math & CS chalkboard channel.";
 
-  const prompt = `You are writing post-render YouTube Shorts metadata for ${config.channel} (${config.handle}), a silent chalkboard math & CS animation channel rendered in Manim.
+  const formatNote = isLong
+    ? `long-form 16:9 YouTube video (DO NOT add #Shorts to the title or hashtags)`
+    : `YouTube Shorts`;
+
+  const prompt = `You are writing post-render ${formatNote} metadata for ${config.channel} (${config.handle}), a chalkboard math & CS animation channel rendered in Manim.
 Language preset: ${preset.toUpperCase()}
 ${languageInstructions}
 

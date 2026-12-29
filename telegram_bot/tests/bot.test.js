@@ -334,3 +334,95 @@ test("github dispatchWorkflow retries transient 503 and redacts token in errors"
   assert.ok(!errRes.message.includes("ghp-super-secret"), "token must be redacted");
   assert.match(errRes.message, /\[REDACTED\]/);
 });
+
+test("manual /long requires explicit admin confirmation before dispatching devloermath-long.yml", async () => {
+  const requests = [];
+  const mockFetch = async (url, opts) => {
+    requests.push({ url, method: opts.method, body: opts.body ? JSON.parse(opts.body) : null });
+    return { ok: true, status: 204, text: async () => "" };
+  };
+
+  const config = loadConfig({
+    DEVLOERMATH_BOT_TOKEN: "fake-token",
+    DEVLOERMATH_GITHUB_TOKEN: "ghp-fake",
+    DEVLOERMATH_GITHUB_REPO: "KOUSSAY2010/devloermath",
+  });
+  const telegram = createMockTelegram();
+
+  // Unauthorized user blocked from /long and long_confirm
+  await handleUpdate(
+    {
+      update_id: 20,
+      message: { chat: { id: 999999 }, from: { id: 999999 }, text: "/long 6 fourier" },
+    },
+    { config, telegram, mode: "polling", fetchImpl: mockFetch }
+  );
+  await handleUpdate(
+    {
+      update_id: 21,
+      callback_query: {
+        id: "cq-unauth-long",
+        from: { id: 999999 },
+        message: { chat: { id: 999999 } },
+        data: "long_confirm",
+      },
+    },
+    { config, telegram, mode: "polling", fetchImpl: mockFetch }
+  );
+  assert.equal(requests.length, 0);
+
+  // Admin /long prompts confirmation without dispatching yet
+  await handleUpdate(
+    {
+      update_id: 22,
+      message: { chat: { id: 6382268791 }, from: { id: 6382268791 }, text: "/long 6 fourier epicycles" },
+    },
+    { config, telegram, mode: "polling", fetchImpl: mockFetch }
+  );
+  assert.equal(requests.length, 0, "/long must not dispatch before confirmation");
+  assert.match(telegram.sent.at(-1).text, /تأكيد تشغيل فيديو طويل/);
+  assert.match(telegram.sent.at(-1).text, /6 دقائق/);
+
+  // Cancel clears pending request without dispatching
+  await handleUpdate(
+    {
+      update_id: 23,
+      callback_query: {
+        id: "cq-cancel",
+        from: { id: 6382268791 },
+        message: { chat: { id: 6382268791 } },
+        data: "long_cancel",
+      },
+    },
+    { config, telegram, mode: "polling", fetchImpl: mockFetch }
+  );
+  assert.equal(requests.length, 0);
+  assert.match(telegram.sent.at(-1).text, /تم إلغاء/);
+
+  // Re-prompt via /render_long and confirm
+  await handleUpdate(
+    {
+      update_id: 24,
+      message: { chat: { id: 6382268791 }, from: { id: 6382268791 }, text: "/render_long 7 laplace transform" },
+    },
+    { config, telegram, mode: "polling", fetchImpl: mockFetch }
+  );
+  await handleUpdate(
+    {
+      update_id: 25,
+      callback_query: {
+        id: "cq-confirm",
+        from: { id: 6382268791 },
+        message: { chat: { id: 6382268791 } },
+        data: "long_confirm",
+      },
+    },
+    { config, telegram, mode: "polling", fetchImpl: mockFetch }
+  );
+
+  assert.equal(requests.length, 1);
+  assert.match(requests[0].url, /actions\/workflows\/devloermath-long\.yml\/dispatches$/);
+  assert.equal(requests[0].body.inputs.duration_min, "7");
+  assert.equal(requests[0].body.inputs.topic, "laplace transform");
+  assert.match(telegram.sent.at(-1).text, /تم إرسال أمر الفيديو الطويل/);
+});

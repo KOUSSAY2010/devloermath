@@ -3,20 +3,32 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { extractSender, isAuthorizedAdmin } from "./auth.js";
 import { getPublicConfigStatus } from "./config.js";
-import { dispatchWorkflow, getLatestWorkflowRun } from "./github.js";
+import { dispatchLongWorkflow, dispatchWorkflow, getLatestWorkflowRun } from "./github.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, "..", "..");
+const LONG_CONFIRM_TTL_MS = 5 * 60 * 1000;
+const pendingLongRequests = new Map();
 
 const MAIN_KEYBOARD = {
   inline_keyboard: [
     [
       { text: "📊 الحالة", callback_data: "status" },
-      { text: "🎬 تشغيل الرندر", callback_data: "render" },
+      { text: "🎬 رندر Shorts", callback_data: "render" },
     ],
     [
+      { text: "🎥 فيديو طويل (يدوي)", callback_data: "long_prompt" },
       { text: "🔔 حالة التشغيل", callback_data: "alerts" },
-      { text: "❓ مساعدة", callback_data: "help" },
+    ],
+    [{ text: "❓ مساعدة", callback_data: "help" }],
+  ],
+};
+
+const LONG_CONFIRM_KEYBOARD = {
+  inline_keyboard: [
+    [
+      { text: "✅ تأكيد تشغيل الفيديو الطويل", callback_data: "long_confirm" },
+      { text: "❌ إلغاء", callback_data: "long_cancel" },
     ],
   ],
 };
@@ -25,11 +37,14 @@ function detectArchiveFiles(rootDir = PROJECT_ROOT) {
   const targets = [
     "devloermath/config.json",
     "devloermath/scenes/fallback_scene.py",
+    "devloermath/scenes/fallback_long_scene.py",
     "devloermath/scripts/validate_manim_scene.py",
     "devloermath/scripts/generate_manim_scene.mjs",
     "devloermath/scripts/mix_chalk_sfx.py",
     "devloermath/scripts/pipeline.mjs",
+    "devloermath/scripts/upload_long_youtube.py",
     ".github/workflows/devloermath-video.yml",
+    ".github/workflows/devloermath-long.yml",
     "auto_publish/scripts/upload_youtube.py",
   ];
   return targets.map((rel) => ({
@@ -47,7 +62,8 @@ function formatStartText(config) {
     "الأوامر المتاحة:",
     "/start — القائمة الرئيسية",
     "/status — فحص حالة البوت وملفات المشروع والمتغيرات المعزولة",
-    "/render — تشغيل رندر Manim على GitHub Actions (اختياري: /render اسم_الموضوع)",
+    "/render — تشغيل رندر Shorts على GitHub Actions (اختياري: /render الموضوع)",
+    "/long — تشغيل فيديو طويل 16:9 يدوياً مع تأكيد (مثال: /long 5 Fourier)",
     "/alerts — عرض آخر حالة تشغيل لـ Workflow",
     "/help — عرض المساعدة والأوامر",
   ].join("\n");
@@ -59,7 +75,9 @@ function formatHelpText(config) {
     "",
     "/start — شاشة الترحيب والأزرار السريعة",
     "/status — حالة البوت والبيئة وملفات المشروع",
-    "/render — إطلاق مهمة رندر جديدة عبر GitHub Actions (يمكن إضافة موضوع بعد الأمر)",
+    "/render — إطلاق رندر Shorts عبر GitHub Actions (يمكن إضافة موضوع بعد الأمر)",
+    "/long [الدقائق] [الموضوع] — إطلاق فيديو طويل 16:9 يدوياً فقط (بدون جدولة تلقائية، يتطلب تأكيداً)",
+    "/render_long — نفس الأمر /long",
     "/alerts — جلب آخر نتيجة وحالة تشغيل من GitHub Actions",
     "/help — عرض هذه الرسالة",
     "",
@@ -115,6 +133,95 @@ async function buildRenderReply(config, topic, fetchImpl) {
   }
 
   return `❌ فشل تشغيل الـ Workflow:\n${res.message}`;
+}
+
+function parseLongArgs(rawArg) {
+  const trimmed = String(rawArg || "").trim();
+  if (!trimmed) return { durationMin: 5, topic: "" };
+  const parts = trimmed.split(/\s+/);
+  const firstNum = Number(parts[0]);
+  if (Number.isFinite(firstNum) && /^\d+$/.test(parts[0])) {
+    const durationMin = Math.max(3, Math.min(12, Math.round(firstNum)));
+    return { durationMin, topic: parts.slice(1).join(" ").trim() };
+  }
+  return { durationMin: 5, topic: trimmed };
+}
+
+function createLongConfirmation(config, adminId, rawArg) {
+  const status = getPublicConfigStatus(config);
+  if (!status.githubHookConfigured) {
+    return {
+      keyboard: MAIN_KEYBOARD,
+      text: [
+        "🎥 فيديو طويل 16:9 (ربط GitHub غير مضبوط بعد)",
+        "",
+        "لتشغيل الفيديو الطويل من تيليغرام، أضف في telegram_bot/.env:",
+        "• DEVLOERMATH_GITHUB_TOKEN",
+        "• DEVLOERMATH_GITHUB_REPO=KOUSSAY2010/devloermath",
+        `• DEVLOERMATH_GITHUB_LONG_WORKFLOW=${status.githubLongWorkflow}`,
+      ].join("\n"),
+    };
+  }
+
+  const { durationMin, topic } = parseLongArgs(rawArg);
+  pendingLongRequests.set(String(adminId), {
+    durationMin,
+    topic,
+    createdAt: Date.now(),
+  });
+
+  return {
+    keyboard: LONG_CONFIRM_KEYBOARD,
+    text: [
+      "🎥 تأكيد تشغيل فيديو طويل (يدوي فقط — بدون جدولة)",
+      "",
+      `• الـ Workflow: ${status.githubLongWorkflow}`,
+      "• الأبعاد: 1920x1080 (16:9)",
+      `• المدة المستهدفة: ${durationMin} دقائق`,
+      `• الموضوع: ${topic || "تلقائي (يختاره Gemini)"}`,
+      "• النشر: عام (public) بدون #Shorts",
+      "",
+      "اضغط «✅ تأكيد تشغيل الفيديو الطويل» للمتابعة أو «❌ إلغاء».",
+    ].join("\n"),
+  };
+}
+
+async function confirmLongDispatch(config, adminId, fetchImpl) {
+  const key = String(adminId);
+  const pending = pendingLongRequests.get(key);
+  if (!pending || Date.now() - pending.createdAt > LONG_CONFIRM_TTL_MS) {
+    pendingLongRequests.delete(key);
+    return {
+      keyboard: MAIN_KEYBOARD,
+      text: "⌛ انتهت صلاحية طلب التأكيد أو لا يوجد طلب معلق. أرسل /long من جديد.",
+    };
+  }
+
+  pendingLongRequests.delete(key);
+  const res = await dispatchLongWorkflow(config, {
+    topic: pending.topic,
+    durationMin: pending.durationMin,
+    fetchImpl,
+  });
+
+  if (res.ok) {
+    return {
+      keyboard: MAIN_KEYBOARD,
+      text: [
+        "🚀 تم إرسال أمر الفيديو الطويل بنجاح!",
+        `المستودع: ${res.repo}`,
+        `الـ Workflow: ${res.workflow} (${res.ref})`,
+        `المدة المستهدفة: ${res.durationMin} دقائق`,
+        res.topic ? `الموضوع: ${res.topic}` : "الموضوع: تلقائي (يختاره Gemini)",
+        `الرابط: ${res.actionsUrl}`,
+      ].join("\n"),
+    };
+  }
+
+  return {
+    keyboard: MAIN_KEYBOARD,
+    text: `❌ فشل تشغيل فيديو طويل:\n${res.message}`,
+  };
 }
 
 async function buildAlertsReply(config, fetchImpl) {
@@ -185,6 +292,7 @@ export async function handleUpdate(
   if (sender.kind === "callback_query") {
     const action = String(update.callback_query?.data ?? "").trim().toLowerCase();
     let replyText;
+    let replyMarkup = MAIN_KEYBOARD;
     let toast = "تم";
 
     switch (action) {
@@ -195,6 +303,25 @@ export async function handleUpdate(
       case "render":
         replyText = await buildRenderReply(config, "", fetchImpl);
         toast = "تمت معالجة طلب الرندر";
+        break;
+      case "long_prompt": {
+        const promptRes = createLongConfirmation(config, sender.userId, "");
+        replyText = promptRes.text;
+        replyMarkup = promptRes.keyboard;
+        toast = "بانتظار التأكيد";
+        break;
+      }
+      case "long_confirm": {
+        const confirmRes = await confirmLongDispatch(config, sender.userId, fetchImpl);
+        replyText = confirmRes.text;
+        replyMarkup = confirmRes.keyboard;
+        toast = "تم تأكيد الفيديو الطويل";
+        break;
+      }
+      case "long_cancel":
+        pendingLongRequests.delete(String(sender.userId));
+        replyText = "🛑 تم إلغاء تشغيل الفيديو الطويل.";
+        toast = "تم الإلغاء";
         break;
       case "alerts":
         replyText = await buildAlertsReply(config, fetchImpl);
@@ -214,7 +341,7 @@ export async function handleUpdate(
       await telegram.answerCallbackQuery(sender.callbackQueryId, toast, false);
     }
     if (sender.chatId != null) {
-      await telegram.sendMessage(sender.chatId, replyText, { reply_markup: MAIN_KEYBOARD });
+      await telegram.sendMessage(sender.chatId, replyText, { reply_markup: replyMarkup });
     }
     return { ok: true, handled: true, authorized: true, action };
   }
@@ -230,6 +357,7 @@ export async function handleUpdate(
   }
 
   let replyText;
+  let replyMarkup = MAIN_KEYBOARD;
   switch (command) {
     case "/start":
       replyText = formatStartText(config);
@@ -240,6 +368,13 @@ export async function handleUpdate(
     case "/render":
       replyText = await buildRenderReply(config, commandArg, fetchImpl);
       break;
+    case "/long":
+    case "/render_long": {
+      const promptRes = createLongConfirmation(config, sender.userId, commandArg);
+      replyText = promptRes.text;
+      replyMarkup = promptRes.keyboard;
+      break;
+    }
     case "/alerts":
       replyText = await buildAlertsReply(config, fetchImpl);
       break;
@@ -251,6 +386,6 @@ export async function handleUpdate(
       break;
   }
 
-  await telegram.sendMessage(sender.chatId, replyText, { reply_markup: MAIN_KEYBOARD });
+  await telegram.sendMessage(sender.chatId, replyText, { reply_markup: replyMarkup });
   return { ok: true, handled: true, authorized: true, command: command || "text" };
 }

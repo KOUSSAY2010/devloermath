@@ -1,0 +1,118 @@
+name: Devloer Math — Manual Long-Form Video (16:9)
+
+# STRICTLY MANUAL ONLY: no schedule/cron trigger for long-form videos.
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: "Math/CS deep-dive topic"
+        required: false
+        default: ""
+      duration_min:
+        description: "Target duration in minutes (3-12)"
+        required: false
+        default: "5"
+      metadata_lang:
+        description: "Metadata preset: en, ar, or bilingual"
+        required: false
+        type: choice
+        options:
+          - en
+          - ar
+          - bilingual
+        default: en
+      use_fallback:
+        description: "Use built-in 5-minute fallback scene instead of Gemini"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: devloermath-long-form-pipeline
+  cancel-in-progress: false
+
+jobs:
+  render-and-publish-long:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install System Dependencies (FFmpeg, Cairo, Pango, LaTeX)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ffmpeg \
+            libcairo2-dev \
+            libpango1.0-dev \
+            pkg-config \
+            python3-dev \
+            texlive-latex-base \
+            texlive-fonts-recommended \
+            texlive-latex-extra \
+            dvisvgm
+
+      - name: Install Manim Community Edition
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install manim
+
+      - name: Validate Long-Form Scene & Script Syntax
+        run: |
+          python3 devloermath/scripts/validate_manim_scene.py devloermath/scenes/fallback_long_scene.py --min-duration 180
+          node --check devloermath/scripts/generate_manim_scene.mjs
+          node --check devloermath/scripts/pipeline.mjs
+          python3 -m py_compile devloermath/scripts/mix_chalk_sfx.py devloermath/scripts/upload_long_youtube.py auto_publish/scripts/upload_youtube.py
+
+      - name: Run Devloer Math Long-Form Pipeline (16:9 Manim + Chalk SFX + Thumbnail + Metadata)
+        env:
+          DEVLOERMATH_GEMINI_API_KEY: ${{ secrets.DEVLOERMATH_GEMINI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DEVLOERMATH_MODE: "long"
+          DEVLOERMATH_LONG_TOPIC: ${{ inputs.topic }}
+          DEVLOERMATH_LONG_DURATION_MIN: ${{ inputs.duration_min || '5' }}
+          DEVLOERMATH_METADATA_LANG: ${{ inputs.metadata_lang || 'en' }}
+        run: |
+          if [ "${{ inputs.use_fallback }}" = "true" ]; then
+            node devloermath/scripts/pipeline.mjs --mode long --fallback --duration-min "${{ inputs.duration_min || '5' }}"
+          else
+            node devloermath/scripts/pipeline.mjs --mode long --duration-min "${{ inputs.duration_min || '5' }}"
+          fi
+
+      - name: Upload Long-Form Video & Thumbnail Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: devloermath-long-output
+          path: |
+            devloermath/output/*_long_final.mp4
+            devloermath/output/long_thumbnail.jpg
+            devloermath/output/latest_long_metadata.json
+
+      - name: Publish Long-Form Publicly to YouTube (No #Shorts)
+        env:
+          DEVLOERMATH_YOUTUBE_CLIENT_ID: ${{ secrets.DEVLOERMATH_YOUTUBE_CLIENT_ID }}
+          DEVLOERMATH_YOUTUBE_CLIENT_SECRET: ${{ secrets.DEVLOERMATH_YOUTUBE_CLIENT_SECRET }}
+          DEVLOERMATH_YOUTUBE_REFRESH_TOKEN: ${{ secrets.DEVLOERMATH_YOUTUBE_REFRESH_TOKEN }}
+          DEVLOERMATH_YOUTUBE_PRIVACY: "public"
+        run: |
+          python3 devloermath/scripts/upload_long_youtube.py devloermath/output/latest_long_metadata.json
+
+      - name: Commit Updated Long-Form Pipeline State
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add devloermath/long_pipeline_state.json || true
+          git diff --cached --quiet || git commit -m "chore(devloermath): update long-form pipeline state [skip ci]"
+          git push origin HEAD || true

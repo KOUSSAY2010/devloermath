@@ -26,6 +26,7 @@ export function loadConfig(env = process.env) {
     githubToken: String(env.DEVLOERMATH_GITHUB_TOKEN ?? "").trim(),
     githubRepo: String(env.DEVLOERMATH_GITHUB_REPO ?? "").trim(),
     githubWorkflow: String(env.DEVLOERMATH_GITHUB_WORKFLOW ?? "devloermath-video.yml").trim(),
+    githubLongWorkflow: String(env.DEVLOERMATH_GITHUB_LONG_WORKFLOW ?? "devloermath-long.yml").trim(),
     githubRef: String(env.DEVLOERMATH_GITHUB_REF ?? "main").trim(),
   };
 }
@@ -40,6 +41,7 @@ export function getPublicConfigStatus(config) {
     githubHookConfigured: Boolean(config.githubToken && config.githubRepo),
     githubRepo: config.githubRepo || null,
     githubWorkflow: config.githubWorkflow,
+    githubLongWorkflow: config.githubLongWorkflow,
     githubRef: config.githubRef,
   };
 }

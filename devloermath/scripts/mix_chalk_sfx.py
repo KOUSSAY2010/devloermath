@@ -95,21 +95,34 @@ def synthesize_chalk_wav(
     sample_rate: int = 44100,
     volume: float = 0.14,
     seed: int = 42,
+    stroke_windows: list[tuple[float, float, float]] | None = None,
 ) -> Path:
-    """Generates a gentle, realistic chalk-writing texture matching duration_sec exactly."""
+    """Generates a gentle, realistic chalk-writing texture matching duration_sec.
+
+    If `stroke_windows` is provided as [(start_sec, end_sec, intensity), ...],
+    chalk friction only plays during those exact drawing intervals (and stays
+    silent during pauses/holds).
+    """
     safe_duration = max(0.5, float(duration_sec))
     rng = random.Random(seed)
     n_samples = max(1, int(round(safe_duration * sample_rate)))
 
-    # Stroke windows simulating natural writing/drawing pauses
-    strokes: list[tuple[float, float]] = []
-    t_cursor = min(0.35, safe_duration * 0.1)
-    while t_cursor < safe_duration - 0.35:
-        stroke_len = rng.uniform(0.55, 2.2)
-        end = min(safe_duration - 0.2, t_cursor + stroke_len)
-        if end > t_cursor:
-            strokes.append((t_cursor, end))
-        t_cursor = end + rng.uniform(0.25, 0.85)
+    if stroke_windows is not None:
+        strokes: list[tuple[float, float, float]] = [
+            (max(0.0, float(s)), min(safe_duration, float(e)), max(0.05, min(1.5, float(w))))
+            for s, e, w in sorted(stroke_windows, key=lambda x: x[0])
+            if float(e) > float(s)
+        ]
+    else:
+        # Default fallback windows if no explicit timeline is supplied
+        strokes = []
+        t_cursor = min(0.35, safe_duration * 0.1)
+        while t_cursor < safe_duration - 0.35:
+            stroke_len = rng.uniform(0.55, 2.2)
+            end = min(safe_duration - 0.2, t_cursor + stroke_len)
+            if end > t_cursor:
+                strokes.append((t_cursor, end, 1.0))
+            t_cursor = end + rng.uniform(0.25, 0.85)
 
     lp1 = 0.0
     lp2 = 0.0
@@ -117,8 +130,8 @@ def synthesize_chalk_wav(
     hp_prev_out = 0.0
     stroke_idx = 0
 
-    fade_in = min(int(0.15 * sample_rate), n_samples // 4)
-    fade_out = min(int(0.35 * sample_rate), n_samples // 3)
+    fade_in = min(int(0.10 * sample_rate), n_samples // 4)
+    fade_out = min(int(0.25 * sample_rate), n_samples // 3)
     amp = max(0.01, min(0.5, float(volume)))
 
     wav_path.parent.mkdir(parents=True, exist_ok=True)
@@ -136,17 +149,19 @@ def synthesize_chalk_wav(
 
             env = 0.0
             if stroke_idx < len(strokes):
-                s_start, s_end = strokes[stroke_idx]
+                s_start, s_end, weight = strokes[stroke_idx]
                 if s_start <= t <= s_end:
-                    attack = min(1.0, (t - s_start) / 0.08)
-                    release = min(1.0, (s_end - t) / 0.12)
-                    grain = 0.55 + 0.45 * math.sin(2.0 * math.pi * 17.0 * t + math.sin(t * 7.0))
-                    env = attack * release * grain
+                    attack = min(1.0, (t - s_start) / 0.06)
+                    release = min(1.0, (s_end - t) / 0.10)
+                    # Gentle organic pressure modulation along the stroke
+                    grain = 0.65 + 0.35 * math.sin(2.0 * math.pi * 11.0 * t + math.sin(t * 5.0))
+                    env = attack * release * grain * weight
 
+            # Warm chalkboard friction (band-limited noise, softer highs)
             noise = rng.uniform(-1.0, 1.0)
-            lp1 = lp1 * 0.72 + noise * 0.28
-            lp2 = lp2 * 0.65 + lp1 * 0.35
-            hp = 0.90 * (hp_prev_out + lp2 - hp_prev_in)
+            lp1 = lp1 * 0.80 + noise * 0.20
+            lp2 = lp2 * 0.74 + lp1 * 0.26
+            hp = 0.92 * (hp_prev_out + lp2 - hp_prev_in)
             hp_prev_in = lp2
             hp_prev_out = hp
 

@@ -65,6 +65,40 @@ export async function dispatchWorkflow(
   config,
   { topic = "", useFallback = false, fetchImpl = globalThis.fetch, retries = 2, baseDelayMs = 400 } = {}
 ) {
+  return _dispatchTargetWorkflow(config, {
+    workflowName: config.githubWorkflow || "devloermath-video.yml",
+    inputs: {
+      ...(topic ? { topic: String(topic).trim().slice(0, 140) } : {}),
+      ...(useFallback ? { use_fallback: true } : {}),
+    },
+    fetchImpl,
+    retries,
+    baseDelayMs,
+  });
+}
+
+export async function dispatchLongWorkflow(
+  config,
+  { topic = "", durationMin = 5, useFallback = false, fetchImpl = globalThis.fetch, retries = 2, baseDelayMs = 400 } = {}
+) {
+  const safeDuration = Math.max(3, Math.min(12, Math.round(Number(durationMin) || 5)));
+  return _dispatchTargetWorkflow(config, {
+    workflowName: config.githubLongWorkflow || "devloermath-long.yml",
+    inputs: {
+      duration_min: String(safeDuration),
+      ...(topic ? { topic: String(topic).trim().slice(0, 140) } : {}),
+      ...(useFallback ? { use_fallback: true } : {}),
+    },
+    fetchImpl,
+    retries,
+    baseDelayMs,
+  });
+}
+
+async function _dispatchTargetWorkflow(
+  config,
+  { workflowName, inputs = {}, fetchImpl = globalThis.fetch, retries = 2, baseDelayMs = 400 } = {}
+) {
   if (!config.githubToken || !config.githubRepo) {
     return {
       ok: false,
@@ -73,12 +107,8 @@ export async function dispatchWorkflow(
     };
   }
 
-  const workflow = encodeURIComponent(config.githubWorkflow || "devloermath-video.yml");
+  const workflow = encodeURIComponent(workflowName);
   const url = `https://api.github.com/repos/${config.githubRepo}/actions/workflows/${workflow}/dispatches`;
-
-  const inputs = {};
-  if (topic) inputs.topic = String(topic).trim().slice(0, 140);
-  if (useFallback) inputs.use_fallback = true;
 
   let res;
   try {
@@ -106,10 +136,11 @@ export async function dispatchWorkflow(
     return {
       ok: true,
       repo: config.githubRepo,
-      workflow: config.githubWorkflow,
+      workflow: workflowName,
       ref: config.githubRef || "main",
       topic: inputs.topic || "",
-      actionsUrl: `https://github.com/${config.githubRepo}/actions/workflows/${config.githubWorkflow}`,
+      durationMin: inputs.duration_min ? Number(inputs.duration_min) : null,
+      actionsUrl: `https://github.com/${config.githubRepo}/actions/workflows/${workflowName}`,
     };
   }
 

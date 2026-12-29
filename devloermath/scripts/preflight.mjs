@@ -159,12 +159,14 @@ function checkValidatorAndChalkSfx() {
   const fallbackScene = path.join(DEVLOERMATH_ROOT, "scenes", "fallback_scene.py");
   const validator = path.join(DEVLOERMATH_ROOT, "scripts", "validate_manim_scene.py");
   try {
-    const out = execFileSync(PYTHON_BIN, [validator, fallbackScene], { encoding: "utf8" });
+    const out = execFileSync(PYTHON_BIN, [validator, fallbackScene, "--min-duration", "32"], { encoding: "utf8" });
     const parsed = JSON.parse(out.trim());
     record(
       "Manim AST validator (fallback scene)",
       parsed.valid ? "PASS" : "FAIL",
-      parsed.valid ? `class=${parsed.scene_classes.join(",")}` : parsed.errors.join("; ")
+      parsed.valid
+        ? `class=${parsed.scene_classes.join(",")}, est=${parsed.estimated_duration_sec}s`
+        : parsed.errors.join("; ")
     );
   } catch (err) {
     record("Manim AST validator (fallback scene)", "FAIL", err.message);

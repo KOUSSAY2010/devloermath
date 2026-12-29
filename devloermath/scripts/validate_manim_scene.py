@@ -67,10 +67,27 @@ def _root_module(name: str) -> str:
     return (name or "").split(".")[0].strip()
 
 
-def validate_scene_source(source: str) -> dict:
+def _extract_numeric_run_time(call: ast.Call, default: float = 1.0) -> float:
+    for kw in call.keywords:
+        if kw.arg == "run_time":
+            if isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, (int, float)):
+                return max(0.0, float(kw.value.value))
+            return default
+    if call.func and isinstance(call.func, ast.Attribute) and call.func.attr == "wait":
+        if call.args and isinstance(call.args[0], ast.Constant) and isinstance(call.args[0].value, (int, float)):
+            return max(0.0, float(call.args[0].value))
+    return default
+
+
+def validate_scene_source(source: str, min_duration_sec: float = 0.0) -> dict:
     errors: list[str] = []
     if not source or not source.strip():
-        return {"valid": False, "errors": ["Scene source code is empty."], "scene_classes": []}
+        return {
+            "valid": False,
+            "errors": ["Scene source code is empty."],
+            "scene_classes": [],
+            "estimated_duration_sec": 0.0,
+        }
 
     try:
         tree = ast.parse(source)
@@ -79,9 +96,11 @@ def validate_scene_source(source: str) -> dict:
             "valid": False,
             "errors": [f"SyntaxError at line {exc.lineno}: {exc.msg}"],
             "scene_classes": [],
+            "estimated_duration_sec": 0.0,
         }
 
     scene_classes: list[str] = []
+    estimated_duration = 0.0
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -110,6 +129,8 @@ def validate_scene_source(source: str) -> dict:
                 "__import__",
             }:
                 errors.append(f"Forbidden method call '.{node.func.attr}()' at line {node.lineno}.")
+            elif isinstance(node.func, ast.Attribute) and node.func.attr in {"play", "wait"}:
+                estimated_duration += _extract_numeric_run_time(node, default=1.0)
 
         elif isinstance(node, ast.Name) and node.id in {"__builtins__", "__subclasses__"}:
             errors.append(f"Forbidden identifier '{node.id}' at line {node.lineno}.")
@@ -139,27 +160,53 @@ def validate_scene_source(source: str) -> dict:
             "No valid Manim Scene subclass with a construct(self) method was found."
         )
 
+    estimated_duration = round(estimated_duration, 2)
+    if min_duration_sec > 0 and estimated_duration < min_duration_sec:
+        errors.append(
+            f"Estimated scene duration ({estimated_duration}s) is below required minimum ({min_duration_sec}s)."
+        )
+
     return {
         "valid": len(errors) == 0,
         "errors": errors,
         "scene_classes": scene_classes,
+        "estimated_duration_sec": estimated_duration,
     }
 
 
-def validate_scene_file(file_path: str | Path) -> dict:
+def validate_scene_file(file_path: str | Path, min_duration_sec: float = 0.0) -> dict:
     path = Path(file_path)
     if not path.exists():
-        return {"valid": False, "errors": [f"Scene file not found: {path}"], "scene_classes": []}
+        return {
+            "valid": False,
+            "errors": [f"Scene file not found: {path}"],
+            "scene_classes": [],
+            "estimated_duration_sec": 0.0,
+        }
     source = path.read_text(encoding="utf-8")
-    return validate_scene_source(source)
+    return validate_scene_source(source, min_duration_sec=min_duration_sec)
 
 
 def main() -> int:
     if len(sys.argv) < 2:
-        print(json.dumps({"valid": False, "errors": ["Usage: validate_manim_scene.py <scene.py>"]}))
+        print(
+            json.dumps(
+                {
+                    "valid": False,
+                    "errors": ["Usage: validate_manim_scene.py <scene.py> [--min-duration N]"],
+                    "estimated_duration_sec": 0.0,
+                }
+            )
+        )
         return 2
 
-    result = validate_scene_file(sys.argv[1])
+    min_dur = 0.0
+    if "--min-duration" in sys.argv:
+        idx = sys.argv.index("--min-duration")
+        if idx + 1 < len(sys.argv):
+            min_dur = float(sys.argv[idx + 1])
+
+    result = validate_scene_file(sys.argv[1], min_duration_sec=min_dur)
     print(json.dumps(result))
     return 0 if result["valid"] else 1
 

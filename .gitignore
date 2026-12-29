@@ -15,9 +15,5 @@ __pycache__/
 
 # Generated media & temp render outputs
 devloermath/media/
-devloermath/output/*.mp4
-devloermath/output/*.wav
-devloermath/output/*.jpg
-devloermath/output/generated_scene.py
-devloermath/output/latest_metadata.json
+devloermath/output/
 auto_publish/video/exports/
