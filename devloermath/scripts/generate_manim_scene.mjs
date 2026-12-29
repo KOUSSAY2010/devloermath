@@ -636,10 +636,17 @@ Return ONLY valid JSON:
 
   try {
     const meta = await callGeminiJson(apiKey, prompt, { temperature: 0.7 });
+    const cleanYtText = (val, maxLen) =>
+      String(val || "")
+        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+        .replace(/[<>]/g, " ")
+        .trim()
+        .slice(0, maxLen);
+
     return {
       preset,
-      title: String(meta.title || fallback.title).trim().slice(0, 95),
-      description: String(meta.description || fallback.description).trim().slice(0, 4000),
+      title: cleanYtText(meta.title || fallback.title, 95),
+      description: cleanYtText(meta.description || fallback.description, 4000),
       hashtags: sanitizeHashtags(meta.hashtags, fallback.hashtags),
       tags: sanitizeYouTubeTags(meta.tags, fallback.tags),
       source: "gemini",

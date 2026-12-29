@@ -19,8 +19,16 @@ sys.path.insert(0, str(REPO_ROOT / "auto_publish" / "scripts"))
 import upload_youtube as base_uploader  # noqa: E402
 
 
+def sanitize_youtube_text(text: str, max_len: int = 5000) -> str:
+    # YouTube Data API v3 rejects `<` and `>` (invalidDescription) and control chars
+    import re
+    cleaned = re.sub(r"[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]", "", str(text or ""))
+    cleaned = cleaned.replace("<", " ").replace(">", " ")
+    return cleaned.strip()[:max_len]
+
+
 def build_long_title(title: str) -> str:
-    final_title = (title or "Visual Math Deep Dive").strip()
+    final_title = sanitize_youtube_text(title or "Visual Math Deep Dive", max_len=100)
     if not base_uploader.has_emoji(final_title):
         emoji = base_uploader.pick_emoji(final_title)
         if len(final_title) <= 95:
@@ -54,7 +62,10 @@ def main() -> int:
 
     raw_title = meta.get("title", "Visual Math Deep Dive")
     final_title = build_long_title(raw_title)
-    description = base_uploader.build_description(meta.get("description", ""), meta.get("hashtags", []), raw_title)
+    description = sanitize_youtube_text(
+        base_uploader.build_description(meta.get("description", ""), meta.get("hashtags", []), raw_title),
+        max_len=5000,
+    )
     final_tags = base_uploader.build_tags(meta.get("tags", []))
     category_id = str(meta.get("categoryId", "27"))
 
