@@ -20,9 +20,9 @@
     "sceneClassName": "DevloerMathScene"
   },
   "longForm": {
-    "width": 1920,
-    "height": 1080,
-    "fps": 30,
+    "width": 1280,
+    "height": 720,
+    "fps": 24,
     "defaultDurationMin": 10,
     "minDurationMin": 8,
     "maxDurationMin": 15,

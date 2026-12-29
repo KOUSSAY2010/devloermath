@@ -387,7 +387,7 @@ export async function generateManimScene({
     ? `creating horizontal 16:9 (1920x1080) long-form 3D + 2D chalkboard deep-dive animations in Manim Community Edition for @DevloerMath.`
     : `creating vertical 9:16 animations in Manim Community Edition for @DevloerMath.`;
   const frameReq = isLong
-    ? `1. Pixel size 1920x1080, frame_width=16, frame_height=9, background_color="${config.video?.backgroundColor || "#141618"}". Use ThreeDScene with ThreeDAxes, Surface, ParametricFunction, ambient camera rotation, and add_fixed_in_frame_mobjects for HUD/titles!`
+    ? `1. Pixel size 1280x720, frame_width=16, frame_height=9, background_color="${config.video?.backgroundColor || "#141618"}". Use ThreeDScene with ThreeDAxes, Surface(resolution=(24, 24)), ParametricFunction, ambient camera rotation, and add_fixed_in_frame_mobjects for HUD/titles!`
     : `1. Pixel size 1080x1920, frame_width=9, frame_height=16, background_color="${config.video?.backgroundColor || "#141618"}".`;
   const pacingReq = isLong
     ? `4. STRICT MULTI-CHAPTER PACING: Total animation duration MUST be around ${targetDuration} seconds (~10 minutes, strictly >= ${minDurationSec}s). Use explicit numeric run_time=... on every self.play(...) and self.wait(...) across 5 rich chapters:

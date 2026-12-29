@@ -1,8 +1,8 @@
 from manim import *
 import math
 
-config.pixel_width = 1920
-config.pixel_height = 1080
+config.pixel_width = 1280
+config.pixel_height = 720
 config.frame_width = 16
 config.frame_height = 9
 config.background_color = "#141618"
@@ -44,7 +44,7 @@ class DevloerMathLongScene(ThreeDScene):
             ),
             u_range=[-4.0, 4.0],
             v_range=[-4.0, 4.0],
-            resolution=(36, 36),
+            resolution=(24, 24),
             fill_opacity=0.82,
             checkerboard_colors=["#4ECDC4", "#264653"],
             stroke_color="#A3B18A",
