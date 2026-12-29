@@ -2,16 +2,14 @@
   "name": "devloermath-telegram-bot",
   "version": "1.0.0",
   "private": true,
-  "description": "Stage 1 Telegram Bot for Devloer Math (@devloermathbot) with strict admin access control and isolated env vars.",
+  "description": "Vercel Serverless Webhook Telegram Bot for Devloer Math (@devloermathbot) with strict ADMIN_ID=6382268791 access control.",
   "type": "module",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "start": "node --env-file=.env src/polling.js",
-    "start:raw": "node src/polling.js",
     "test": "node --test tests/bot.test.js",
-    "check": "node --check src/config.js && node --check src/auth.js && node --check src/github.js && node --check src/telegram.js && node --check src/handlers.js && node --check src/polling.js && node --check api/webhook.js",
+    "check": "node --check src/config.js && node --check src/auth.js && node --check src/github.js && node --check src/telegram.js && node --check src/handlers.js && node --check api/webhook.js && node --check api/health.js",
     "preflight": "node ../devloermath/scripts/preflight.mjs"
   }
 }

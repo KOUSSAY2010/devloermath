@@ -4,6 +4,7 @@ import { loadConfig, DEFAULT_ADMIN_ID } from "../src/config.js";
 import { isAuthorizedAdmin, verifyWebhookSecret } from "../src/auth.js";
 import { handleUpdate } from "../src/handlers.js";
 import { createWebhookHandler } from "../api/webhook.js";
+import { createHealthHandler } from "../api/health.js";
 import { dispatchWorkflow } from "../src/github.js";
 
 function createMockTelegram() {
@@ -425,4 +426,58 @@ test("manual /long requires explicit admin confirmation before dispatching devlo
   assert.equal(requests[0].body.inputs.duration_min, "7");
   assert.equal(requests[0].body.inputs.topic, "laplace transform");
   assert.match(telegram.sent.at(-1).text, /تم إرسال أمر الفيديو الطويل/);
+});
+
+test("stateless lc: callback works across Vercel cold-starts and /api/health leaks no secrets", async () => {
+  const requests = [];
+  const mockFetch = async (url, opts) => {
+    requests.push({ url, method: opts.method, body: opts.body ? JSON.parse(opts.body) : null });
+    return { ok: true, status: 204, text: async () => "" };
+  };
+
+  const config = loadConfig({
+    DEVLOERMATH_BOT_TOKEN: "secret-bot-token",
+    DEVLOERMATH_WEBHOOK_SECRET: "secret-wh-token",
+    DEVLOERMATH_GITHUB_TOKEN: "secret-gh-token",
+    DEVLOERMATH_GITHUB_REPO: "KOUSSAY2010/devloermath",
+  });
+  const telegram = createMockTelegram();
+
+  // Simulate cold-start: no prior /long in memory, direct lc:6:eigenvalues callback from admin
+  await handleUpdate(
+    {
+      update_id: 30,
+      callback_query: {
+        id: "cq-cold",
+        from: { id: 6382268791 },
+        message: { chat: { id: 6382268791 } },
+        data: "lc:6:eigenvalues",
+      },
+    },
+    { config, telegram, mode: "webhook", fetchImpl: mockFetch }
+  );
+
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].body.inputs.duration_min, "6");
+  assert.equal(requests[0].body.inputs.topic, "eigenvalues");
+
+  // Health route check
+  const healthHandler = createHealthHandler({
+    env: {
+      DEVLOERMATH_BOT_TOKEN: "secret-bot-token",
+      DEVLOERMATH_WEBHOOK_SECRET: "secret-wh-token",
+      DEVLOERMATH_GITHUB_TOKEN: "secret-gh-token",
+      DEVLOERMATH_GITHUB_REPO: "KOUSSAY2010/devloermath",
+    },
+  });
+  const resHealth = createMockRes();
+  healthHandler({ method: "GET" }, resHealth);
+  assert.equal(resHealth.statusCode, 200);
+  assert.equal(resHealth.body.ok, true);
+  assert.equal(resHealth.body.mode, "vercel-webhook");
+  assert.equal(resHealth.body.adminLocked, true);
+  const rawJson = JSON.stringify(resHealth.body);
+  assert.ok(!rawJson.includes("secret-bot-token"));
+  assert.ok(!rawJson.includes("secret-wh-token"));
+  assert.ok(!rawJson.includes("secret-gh-token"));
 });

@@ -125,8 +125,8 @@ function checkSyntax() {
     "telegram_bot/src/github.js",
     "telegram_bot/src/telegram.js",
     "telegram_bot/src/handlers.js",
-    "telegram_bot/src/polling.js",
     "telegram_bot/api/webhook.js",
+    "telegram_bot/api/health.js",
   ];
   for (const rel of jsFiles) {
     try {

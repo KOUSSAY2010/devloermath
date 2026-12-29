@@ -147,6 +147,24 @@ function parseLongArgs(rawArg) {
   return { durationMin: 5, topic: trimmed };
 }
 
+function buildLongConfirmKeyboard(durationMin, topic) {
+  // Stateless callback_data (max 64 bytes) so confirmation survives Vercel cold starts
+  const prefix = `lc:${durationMin}:`;
+  const maxTopicBytes = 64 - Buffer.byteLength(prefix, "utf8");
+  let safeTopic = String(topic || "").trim().replace(/\s+/g, " ");
+  while (Buffer.byteLength(safeTopic, "utf8") > maxTopicBytes) {
+    safeTopic = safeTopic.slice(0, -1);
+  }
+  return {
+    inline_keyboard: [
+      [
+        { text: "✅ تأكيد تشغيل الفيديو الطويل", callback_data: `${prefix}${safeTopic}` },
+        { text: "❌ إلغاء", callback_data: "long_cancel" },
+      ],
+    ],
+  };
+}
+
 function createLongConfirmation(config, adminId, rawArg) {
   const status = getPublicConfigStatus(config);
   if (!status.githubHookConfigured) {
@@ -155,7 +173,7 @@ function createLongConfirmation(config, adminId, rawArg) {
       text: [
         "🎥 فيديو طويل 16:9 (ربط GitHub غير مضبوط بعد)",
         "",
-        "لتشغيل الفيديو الطويل من تيليغرام، أضف في telegram_bot/.env:",
+        "لتشغيل الفيديو الطويل من تيليغرام، أضف في إعدادات Vercel:",
         "• DEVLOERMATH_GITHUB_TOKEN",
         "• DEVLOERMATH_GITHUB_REPO=KOUSSAY2010/devloermath",
         `• DEVLOERMATH_GITHUB_LONG_WORKFLOW=${status.githubLongWorkflow}`,
@@ -171,7 +189,7 @@ function createLongConfirmation(config, adminId, rawArg) {
   });
 
   return {
-    keyboard: LONG_CONFIRM_KEYBOARD,
+    keyboard: buildLongConfirmKeyboard(durationMin, topic),
     text: [
       "🎥 تأكيد تشغيل فيديو طويل (يدوي فقط — بدون جدولة)",
       "",
@@ -186,21 +204,40 @@ function createLongConfirmation(config, adminId, rawArg) {
   };
 }
 
-async function confirmLongDispatch(config, adminId, fetchImpl) {
+async function confirmLongDispatch(config, adminId, fetchImpl, callbackData = "long_confirm") {
   const key = String(adminId);
-  const pending = pendingLongRequests.get(key);
-  if (!pending || Date.now() - pending.createdAt > LONG_CONFIRM_TTL_MS) {
+  let durationMin = 5;
+  let topic = "";
+
+  if (callbackData.startsWith("lc:")) {
+    // Stateless path: works across Vercel cold-starts without in-memory state
+    const rest = callbackData.slice(3);
+    const colonIdx = rest.indexOf(":");
+    const durStr = colonIdx === -1 ? rest : rest.slice(0, colonIdx);
+    const embeddedTopic = colonIdx === -1 ? "" : rest.slice(colonIdx + 1);
+    durationMin = Math.max(3, Math.min(12, Math.round(Number(durStr) || 5)));
+
+    const pending = pendingLongRequests.get(key);
+    const warmValid = pending && Date.now() - pending.createdAt <= LONG_CONFIRM_TTL_MS;
+    topic = warmValid && pending.topic ? pending.topic : embeddedTopic;
     pendingLongRequests.delete(key);
-    return {
-      keyboard: MAIN_KEYBOARD,
-      text: "⌛ انتهت صلاحية طلب التأكيد أو لا يوجد طلب معلق. أرسل /long من جديد.",
-    };
+  } else {
+    const pending = pendingLongRequests.get(key);
+    if (!pending || Date.now() - pending.createdAt > LONG_CONFIRM_TTL_MS) {
+      pendingLongRequests.delete(key);
+      return {
+        keyboard: MAIN_KEYBOARD,
+        text: "⌛ انتهت صلاحية طلب التأكيد أو لا يوجد طلب معلق. أرسل /long من جديد.",
+      };
+    }
+    durationMin = pending.durationMin;
+    topic = pending.topic;
+    pendingLongRequests.delete(key);
   }
 
-  pendingLongRequests.delete(key);
   const res = await dispatchLongWorkflow(config, {
-    topic: pending.topic,
-    durationMin: pending.durationMin,
+    topic,
+    durationMin,
     fetchImpl,
   });
 
@@ -312,7 +349,7 @@ export async function handleUpdate(
         break;
       }
       case "long_confirm": {
-        const confirmRes = await confirmLongDispatch(config, sender.userId, fetchImpl);
+        const confirmRes = await confirmLongDispatch(config, sender.userId, fetchImpl, action);
         replyText = confirmRes.text;
         replyMarkup = confirmRes.keyboard;
         toast = "تم تأكيد الفيديو الطويل";
@@ -332,8 +369,15 @@ export async function handleUpdate(
         toast = "تم تحميل المساعدة";
         break;
       default:
-        replyText = "⚠️ زر غير معروف. أرسل /help لعرض الأوامر المتاحة.";
-        toast = "إجراء غير معروف";
+        if (action.startsWith("lc:")) {
+          const confirmRes = await confirmLongDispatch(config, sender.userId, fetchImpl, action);
+          replyText = confirmRes.text;
+          replyMarkup = confirmRes.keyboard;
+          toast = "تم تأكيد الفيديو الطويل";
+        } else {
+          replyText = "⚠️ زر غير معروف. أرسل /help لعرض الأوامر المتاحة.";
+          toast = "إجراء غير معروف";
+        }
         break;
     }
 
