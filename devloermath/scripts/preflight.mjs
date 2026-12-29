@@ -118,6 +118,7 @@ function checkTools() {
 function checkSyntax() {
   const jsFiles = [
     "devloermath/scripts/generate_manim_scene.mjs",
+    "devloermath/scripts/generate_ai_thumbnail.mjs",
     "devloermath/scripts/pipeline.mjs",
     "devloermath/scripts/preflight.mjs",
     "telegram_bot/src/config.js",

@@ -7,6 +7,7 @@ import {
   generatePostRenderMetadata,
   normalizeMetadataPreset,
 } from "./generate_manim_scene.mjs";
+import { generateAiLongThumbnail } from "./generate_ai_thumbnail.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEVLOERMATH_ROOT = path.resolve(__dirname, "..");
@@ -317,6 +318,20 @@ async function main() {
       console.log(
         `✅ [Mux Complete] ${chalkResult.outputMp4} (${durationSec}s >= ${minDurationSec}s) | thumbnail=${chalkResult.thumbnailPath}`
       );
+
+      if (isLong && renderCfg.aiThumbnail !== false) {
+        console.log("🎨 [AI Thumbnail] Generating 16:9 AI thumbnail for long-form video...");
+        const aiThumb = await generateAiLongThumbnail({
+          apiKey: geminiKey,
+          concept: sceneResult.concept,
+          outputPath: thumbnailPath,
+        });
+        if (aiThumb.ok) {
+          console.log(`✅ [AI Thumbnail] Generated (${aiThumb.source}): ${thumbnailPath}`);
+        } else {
+          console.warn(`⚠️ [AI Thumbnail] Falling back to video frame (${aiThumb.reason})`);
+        }
+      }
     } finally {
       if (!keepTemp && silentMp4Path && fs.existsSync(silentMp4Path)) {
         try {

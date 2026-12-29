@@ -27,6 +27,7 @@
     "minDurationMin": 8,
     "maxDurationMin": 15,
     "minDurationSec": 540,
+    "aiThumbnail": true,
     "sceneClassName": "DevloerMathLongScene",
     "defaultHashtags": [
       "#math",
