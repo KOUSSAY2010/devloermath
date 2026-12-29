@@ -105,8 +105,21 @@ jobs:
           DEVLOERMATH_YOUTUBE_CLIENT_ID: ${{ secrets.DEVLOERMATH_YOUTUBE_CLIENT_ID }}
           DEVLOERMATH_YOUTUBE_CLIENT_SECRET: ${{ secrets.DEVLOERMATH_YOUTUBE_CLIENT_SECRET }}
           DEVLOERMATH_YOUTUBE_REFRESH_TOKEN: ${{ secrets.DEVLOERMATH_YOUTUBE_REFRESH_TOKEN }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
           DEVLOERMATH_YOUTUBE_PRIVACY: "public"
         run: |
+          python3 -c "
+          import os, sys
+          cid = os.environ.get('DEVLOERMATH_YOUTUBE_CLIENT_ID') or os.environ.get('YOUTUBE_CLIENT_ID')
+          csec = os.environ.get('DEVLOERMATH_YOUTUBE_CLIENT_SECRET') or os.environ.get('YOUTUBE_CLIENT_SECRET')
+          rtok = os.environ.get('DEVLOERMATH_YOUTUBE_REFRESH_TOKEN') or os.environ.get('YOUTUBE_REFRESH_TOKEN')
+          missing = [k for k, v in [('CLIENT_ID', cid), ('CLIENT_SECRET', csec), ('REFRESH_TOKEN', rtok)] if not (v and v.strip())]
+          if missing:
+              print('❌ Missing YouTube OAuth Secrets in GitHub Actions:', ', '.join(missing))
+              sys.exit(1)
+          "
           python3 devloermath/scripts/upload_long_youtube.py devloermath/output/latest_long_metadata.json
 
       - name: Commit Updated Long-Form Pipeline State
