@@ -1,6 +1,7 @@
 {
   "usedSlugs": [
-    "damped-wave-envelope"
+    "damped-wave-envelope",
+    "damped-wave-envelope-2"
   ],
   "usedTitles": [
     "Damped Harmonic Wave & Exponential Envelope"
@@ -11,9 +12,9 @@
   "topicHashes": [
     "456db087bf192c5e"
   ],
-  "runCount": 1,
-  "lastRunAt": "2026-12-29T15:30:43.285Z",
-  "lastOutput": "/home/runner/work/devloermath/devloermath/devloermath/output/damped-wave-envelope_final.mp4",
+  "runCount": 2,
+  "lastRunAt": "2026-12-29T15:54:11.269Z",
+  "lastOutput": "/home/runner/work/devloermath/devloermath/devloermath/output/damped-wave-envelope-2_final.mp4",
   "lastThumbnail": "/home/runner/work/devloermath/devloermath/devloermath/output/thumbnail.jpg",
   "lastTitle": "Damped Harmonic Wave & Exponential Envelope 📐 #Shorts"
 }
