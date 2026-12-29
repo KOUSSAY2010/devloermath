@@ -183,38 +183,64 @@ def synthesize_chalk_wav(
     )
 
 
-async def _tts_to_mp3(text: str, mp3_path: Path, voice: str = "en-US-GuyNeural") -> None:
+async def _tts_to_mp3(text: str, mp3_path: Path, voice: str = "en-US-GuyNeural", rate: str = "+0%") -> None:
     import edge_tts
 
-    comm = edge_tts.Communicate(text, voice, rate="-5%")
+    comm = edge_tts.Communicate(text, voice, rate=rate)
     await comm.save(str(mp3_path))
 
 
-def generate_voiceover_wav(
+def _split_narration_chapters(text: str, duration_sec: float) -> list[str]:
+    raw = str(text or "").strip()
+    if not raw:
+        return []
+    paras = [p.strip() for p in raw.split("\n\n") if p.strip()]
+    if len(paras) > 1:
+        return paras
+    if duration_sec <= 90:
+        return [" ".join(raw.split())]
+    # Group sentences into ~5 balanced chapters for long-form videos
+    import re
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", raw) if s.strip()]
+    if len(sentences) <= 5:
+        return sentences
+    chunk_size = max(1, math.ceil(len(sentences) / 5))
+    return [" ".join(sentences[i : i + chunk_size]) for i in range(0, len(sentences), chunk_size)]
+
+
+def generate_voiceover_segments(
     ffmpeg_bin: str,
     text: str,
-    vo_wav_path: Path,
+    work_dir: Path,
+    duration_sec: float,
     sample_rate: int = 44100,
     voice: str = "en-US-GuyNeural",
-) -> bool:
-    clean_text = " ".join(str(text or "").split()).strip()
-    if not clean_text:
-        return False
+) -> list[list[int]]:
+    chapters = _split_narration_chapters(text, duration_sec)
+    if not chapters:
+        return []
 
-    mp3_path = vo_wav_path.with_suffix(".mp3")
-    try:
-        asyncio.run(_tts_to_mp3(clean_text, mp3_path, voice=voice))
-        subprocess.run(
-            [ffmpeg_bin, "-y", "-i", str(mp3_path), "-ac", "1", "-ar", str(sample_rate), str(vo_wav_path)],
-            check=True,
-            capture_output=True,
-        )
-        return vo_wav_path.exists() and vo_wav_path.stat().st_size > 44
-    except Exception as exc:
-        print(f"⚠️ [Voiceover] edge-tts failed ({exc}); falling back to ambient music only.")
-        return False
-    finally:
-        mp3_path.unlink(missing_ok=True)
+    segments: list[list[int]] = []
+    for idx, chap in enumerate(chapters):
+        mp3_path = work_dir / f"_vo_seg_{idx}.mp3"
+        wav_path = work_dir / f"_vo_seg_{idx}.wav"
+        try:
+            asyncio.run(_tts_to_mp3(chap, mp3_path, voice=voice, rate="+0%"))
+            subprocess.run(
+                [ffmpeg_bin, "-y", "-i", str(mp3_path), "-ac", "1", "-ar", str(sample_rate), str(wav_path)],
+                check=True,
+                capture_output=True,
+            )
+            if wav_path.exists() and wav_path.stat().st_size > 44:
+                with wave.open(str(wav_path), "rb") as wf:
+                    raw = wf.readframes(wf.getnframes())
+                segments.append(list(struct.unpack(f"<{len(raw) // 2}h", raw)))
+        except Exception as exc:
+            print(f"⚠️ [Voiceover] Segment {idx + 1} failed ({exc}); skipping segment.")
+        finally:
+            mp3_path.unlink(missing_ok=True)
+            wav_path.unlink(missing_ok=True)
+    return segments
 
 
 def build_mixed_audio_track(
@@ -226,11 +252,16 @@ def build_mixed_audio_track(
     sample_rate: int = 44100,
 ) -> dict:
     ambient_wav = out_wav.with_suffix(".ambient.wav")
-    vo_wav = out_wav.with_suffix(".vo.wav")
 
     try:
-        has_vo = generate_voiceover_wav(ffmpeg_bin, narration_text, vo_wav, sample_rate=sample_rate)
-        # Keep music softer when voiceover is active
+        segments = generate_voiceover_segments(
+            ffmpeg_bin,
+            narration_text,
+            out_wav.parent,
+            duration_sec=duration_sec,
+            sample_rate=sample_rate,
+        )
+        has_vo = len(segments) > 0
         effective_music_vol = min(0.11, music_volume) if has_vo else music_volume
         synthesize_science_ambient_wav(
             ambient_wav,
@@ -246,22 +277,35 @@ def build_mixed_audio_track(
         m_samples = struct.unpack(f"<{len(m_raw) // 2}h", m_raw)
         n = len(m_samples)
 
+        # Place voiceover segments evenly across the full video timeline
+        vo_track = [0.0] * n
         if has_vo:
-            with wave.open(str(vo_wav), "rb") as wf_v:
-                v_raw = wf_v.readframes(wf_v.getnframes())
-            v_samples = struct.unpack(f"<{len(v_raw) // 2}h", v_raw)
-            vo_offset = int(0.45 * sample_rate)
-        else:
-            v_samples = ()
-            vo_offset = 0
+            start_pad = int(0.6 * sample_rate)
+            end_pad = int(1.5 * sample_rate)
+            usable = max(1, n - start_pad - end_pad)
+            total_vo_samples = sum(len(s) for s in segments)
+            k = len(segments)
+            if k == 1 or total_vo_samples >= usable:
+                cursor = start_pad
+                gap = int(0.8 * sample_rate)
+                for seg in segments:
+                    for j, smp in enumerate(seg):
+                        idx = cursor + j
+                        if idx < n:
+                            vo_track[idx] += smp / 32768.0
+                    cursor += len(seg) + gap
+            else:
+                slot = usable // k
+                for i_seg, seg in enumerate(segments):
+                    seg_start = start_pad + i_seg * slot
+                    for j, smp in enumerate(seg):
+                        idx = seg_start + j
+                        if idx < n:
+                            vo_track[idx] += smp / 32768.0
 
         out = [0] * n
         for i in range(n):
-            v = 0.0
-            if has_vo:
-                vi = i - vo_offset
-                if 0 <= vi < len(v_samples):
-                    v = v_samples[vi] / 32768.0
+            v = vo_track[i]
             m = m_samples[i] / 32768.0
 
             val = v * 0.90 + m
@@ -275,10 +319,9 @@ def build_mixed_audio_track(
             wf_out.setparams(params)
             wf_out.writeframes(struct.pack(f"<{n}h", *out))
 
-        return {"hasVoiceover": has_vo, "musicVolume": effective_music_vol}
+        return {"hasVoiceover": has_vo, "voiceoverSegments": len(segments), "musicVolume": effective_music_vol}
     finally:
         ambient_wav.unlink(missing_ok=True)
-        vo_wav.unlink(missing_ok=True)
 
 
 def mux_audio_and_extract_thumbnail(

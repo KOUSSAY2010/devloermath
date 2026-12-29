@@ -79,9 +79,9 @@ export async function dispatchWorkflow(
 
 export async function dispatchLongWorkflow(
   config,
-  { topic = "", durationMin = 5, useFallback = false, fetchImpl = globalThis.fetch, retries = 2, baseDelayMs = 400 } = {}
+  { topic = "", durationMin = 10, useFallback = false, fetchImpl = globalThis.fetch, retries = 2, baseDelayMs = 400 } = {}
 ) {
-  const safeDuration = Math.max(3, Math.min(12, Math.round(Number(durationMin) || 5)));
+  const safeDuration = Math.max(8, Math.min(15, Math.round(Number(durationMin) || 10)));
   return _dispatchTargetWorkflow(config, {
     workflowName: config.githubLongWorkflow || "devloermath-long.yml",
     inputs: {

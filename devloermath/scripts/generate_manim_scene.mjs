@@ -319,13 +319,20 @@ export async function generateManimScene({
 
   const baseFallback = isLong
     ? {
-        baseSlug: "fourier-harmonics-damped-deep-dive",
-        title: "Fourier Harmonics & Damped Oscillations — Visual Deep Dive",
-        equation: "f_N(x) = e^{-0.18|x|} \\sum_{k=1}^{N} \\frac{\\sin((2k-1)x)}{2k-1}",
+        baseSlug: "3d-wave-fourier-damping-deep-dive",
+        title: "3D Wave Interference & Fourier Damping — 10-Minute Visual Deep Dive",
+        equation: "z(x,y) = e^{-0.22\\sqrt{x^2+y^2}} \\cos(2.2\\sqrt{x^2+y^2})",
         summary:
-          "A 16:9 multi-chapter chalkboard deep dive exploring Fourier square-wave harmonics, exponential damping, and tangent derivative slopes.",
-        narration:
-          "Welcome to Devloer Math. Today we explore how Fourier harmonics and exponential damping shape complex oscillations. Starting from a single sine wave, we add odd harmonics one by one to sculpt a sharp square wave. Then, multiplying by an exponential decay envelope tames the amplitude as we move away from the origin. Finally, our moving tangent line reveals how the instantaneous derivative behaves across each oscillation. If you enjoy visual mathematics, hit like, drop a comment, and subscribe to Devloer Math!",
+          "A 10-minute 3D + 2D chalkboard deep dive exploring radial damped waves in 3D, Fourier square-wave harmonics, exponential envelopes, and tangent derivative slopes.",
+        narration: [
+          "Welcome to Devloer Math. In this ten-minute visual deep dive, we explore one of the most elegant ideas in physics, signal processing, and applied mathematics: how wave interference, Fourier harmonics, and exponential damping work together across two and three dimensions. Look closely at this three-dimensional surface. Every ripple radiates outward from the origin, governed by a cosine wave multiplied by an exponentially decaying envelope.",
+          "As the camera orbits around our three-dimensional axes, notice how the central peak rises tall while each surrounding ring loses energy smoothly. Now watch this golden parametric spiral tracing directly along the surface. It shows how a moving particle experiences both radial oscillation and steady outward attenuation at the same time—just like ripples on water, acoustic vibrations in a drumhead, or electromagnetic waves in a lossy medium.",
+          "Next, we flatten our perspective into a two-dimensional chalkboard cross-section so we can build the wave from pure sine components using Fourier series. Starting with N equals one, we have a single smooth sine wave. When we add the third harmonic, the peaks flatten and the sides steepen. At N equals seven and fifteen, the curve rapidly converges toward a crisp square-wave profile, revealing how sharp edges are actually built from smooth circular frequencies.",
+          "Before we apply damping to this high-order Fourier wave, if you are enjoying this visual breakdown, take a moment to hit the like button, leave a comment with the next math or computer science topic you want visualized, and subscribe to Devloer Math so you never miss our daily animations.",
+          "Now let us multiply our twenty-five-term Fourier sum by the exponential decay envelope e to the minus zero point one eight times the absolute value of x. Notice how the dashed green boundary curves squeeze the oscillations symmetrically toward zero as we move away from the vertical axis, taming sharp discontinuities into a localized wave packet.",
+          "To understand how fast the wave changes at every point, we introduce a moving tangent line along the damped curve. Watch the live readout of d y over d x at the bottom. Whenever the point crosses a crest or trough, the derivative passes cleanly through zero, while the steepest slopes appear right between peaks where energy transfers most rapidly.",
+          "Thank you for watching this deep dive on Devloer Math. Remember to hit like, share your thoughts in the comments, and subscribe for two fresh math Shorts and one full deep dive every single day!"
+        ].join("\n\n"),
         sceneClassName: "DevloerMathLongScene",
       }
     : {
@@ -335,7 +342,7 @@ export async function generateManimScene({
         summary:
           "A 40-second chalkboard visualization exploring how an exponential decay envelope constrains a harmonic sine wave, complete with a moving tangent derivative readout and local peak callout.",
         narration:
-          "Look at what happens when a pure sine wave meets exponential decay. First, we set up the chalkboard axes and draw two dashed exponential boundaries. Notice the faint gray harmonic wave oscillating forever at constant height. Now watch our damped wave: as x moves away from zero, the exponential envelope squeezes every peak smaller and smaller. Tracing the tangent line shows the instantaneous slope, hitting zero right at the local peak before fading gently toward rest. If you enjoyed this visual math breakdown, hit like, leave a comment, and subscribe to Devloer Math!",
+          "Look at what happens when a pure sine wave meets exponential decay. First, we set up the chalkboard axes and draw two dashed exponential boundaries.\n\nNotice the faint gray harmonic wave oscillating forever at constant height. Now watch our damped wave: as x moves away from zero, the exponential envelope squeezes every peak smaller and smaller.\n\nTracing the tangent line shows the instantaneous slope, hitting zero right at the local peak before fading gently toward rest. If you enjoyed this visual math breakdown, hit like, leave a comment, and subscribe to Devloer Math!",
         sceneClassName: "DevloerMathScene",
       };
 
@@ -377,13 +384,18 @@ export async function generateManimScene({
   }
 
   const aspectPrompt = isLong
-    ? `creating horizontal 16:9 (1920x1080) long-form chalkboard deep-dive animations in Manim Community Edition for @DevloerMath.`
-    : `creating vertical 9:16 silent animations in Manim Community Edition for @DevloerMath.`;
+    ? `creating horizontal 16:9 (1920x1080) long-form 3D + 2D chalkboard deep-dive animations in Manim Community Edition for @DevloerMath.`
+    : `creating vertical 9:16 animations in Manim Community Edition for @DevloerMath.`;
   const frameReq = isLong
-    ? `1. Pixel size 1920x1080, frame_width=16, frame_height=9, background_color="${config.video?.backgroundColor || "#141618"}".`
+    ? `1. Pixel size 1920x1080, frame_width=16, frame_height=9, background_color="${config.video?.backgroundColor || "#141618"}". Use ThreeDScene with ThreeDAxes, Surface, ParametricFunction, ambient camera rotation, and add_fixed_in_frame_mobjects for HUD/titles!`
     : `1. Pixel size 1080x1920, frame_width=9, frame_height=16, background_color="${config.video?.backgroundColor || "#141618"}".`;
   const pacingReq = isLong
-    ? `4. STRICT MULTI-CHAPTER PACING: Total animation duration MUST be around ${targetDuration} seconds (~${Math.round(targetDuration / 60)} minutes, strictly >= ${minDurationSec}s). Use explicit numeric run_time=... on every self.play(...) and self.wait(...) across 5 chapters (Intro, Step-by-step build-up, Key transformation, Tangent/parameter exploration, Summary & @DevloerMath outro).`
+    ? `4. STRICT MULTI-CHAPTER PACING: Total animation duration MUST be around ${targetDuration} seconds (~10 minutes, strictly >= ${minDurationSec}s). Use explicit numeric run_time=... on every self.play(...) and self.wait(...) across 5 rich chapters:
+   - Chapter 1 (~110s): 3D surface / geometry intro with camera orbit & parametric trail
+   - Chapter 2 (~150s): Step-by-step mathematical decomposition / algorithm build-up
+   - Chapter 3 (~130s): Mid-video Like/Comment/Subscribe reminder + core transformation
+   - Chapter 4 (~140s): Live ValueTracker tangent/derivative/parameter exploration
+   - Chapter 5 (~70s): Summary + LIKE, COMMENT, SUBSCRIBE + Heart outro`
     : `4. STRICT MULTI-BEAT PACING: Total animation duration MUST be strictly between 35 and 45 seconds (target ~${targetDuration}s, NEVER a short 8s clip). Use explicit numeric run_time=... on every self.play(...) and self.wait(...) across 4 beats:
    - Beat 1 (~8s): Chalkboard grid, title, equation, axes & reference envelope/guide intro
    - Beat 2 (~10s): Main mathematical curve/algorithm trace
@@ -416,7 +428,7 @@ Return ONLY valid JSON with this exact shape:
   "title": "Concise visual concept title",
   "equation": "Key LaTeX equation string",
   "summary": "1-2 sentence explanation of what viewers see",
-  "narration": "Smooth, clear English male voiceover script (~85-105 words for 40s Shorts, ~350-450 words for long-form) explaining the math/CS intuition step-by-step and ending with a friendly call to like, comment, and subscribe to Devloer Math",
+  "narration": "Detailed, steady-paced English male voiceover script separated into chapters with \\n\\n (~95-110 words in 3 paragraphs for 40s Shorts; ~900-1200 words across 6-7 detailed chapters for 10-minute long-form videos) explaining EVERY visual step from start to finish, including a natural mid-video and ending call to like, comment, and subscribe to Devloer Math",
   "code": "Complete runnable Python Manim CE script"
 }`;
 

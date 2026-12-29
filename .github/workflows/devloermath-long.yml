@@ -1,7 +1,9 @@
-name: Devloer Math — Manual Long-Form Video (16:9)
+name: Devloer Math — Daily Long-Form 3D Video (16:9)
 
-# STRICTLY MANUAL ONLY: no schedule/cron trigger for long-form videos.
+# Runs automatically once per day (17:00 UTC) + manual trigger via /long in @devloermathbot
 on:
+  schedule:
+    - cron: "0 17 * * *"
   workflow_dispatch:
     inputs:
       topic:
@@ -9,9 +11,9 @@ on:
         required: false
         default: ""
       duration_min:
-        description: "Target duration in minutes (3-12)"
+        description: "Target duration in minutes (8-15)"
         required: false
-        default: "5"
+        default: "10"
       metadata_lang:
         description: "Metadata preset: en, ar, or bilingual"
         required: false
@@ -71,7 +73,7 @@ jobs:
 
       - name: Validate Long-Form Scene & Script Syntax
         run: |
-          python3 devloermath/scripts/validate_manim_scene.py devloermath/scenes/fallback_long_scene.py --min-duration 180
+          python3 devloermath/scripts/validate_manim_scene.py devloermath/scenes/fallback_long_scene.py --min-duration 540
           node --check devloermath/scripts/generate_manim_scene.mjs
           node --check devloermath/scripts/pipeline.mjs
           python3 -m py_compile devloermath/scripts/mix_chalk_sfx.py devloermath/scripts/upload_long_youtube.py auto_publish/scripts/upload_youtube.py
@@ -82,13 +84,13 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           DEVLOERMATH_MODE: "long"
           DEVLOERMATH_LONG_TOPIC: ${{ inputs.topic }}
-          DEVLOERMATH_LONG_DURATION_MIN: ${{ inputs.duration_min || '5' }}
+          DEVLOERMATH_LONG_DURATION_MIN: ${{ inputs.duration_min || '10' }}
           DEVLOERMATH_METADATA_LANG: ${{ inputs.metadata_lang || 'en' }}
         run: |
           if [ "${{ inputs.use_fallback }}" = "true" ]; then
-            node devloermath/scripts/pipeline.mjs --mode long --fallback --duration-min "${{ inputs.duration_min || '5' }}"
+            node devloermath/scripts/pipeline.mjs --mode long --fallback --duration-min "${{ inputs.duration_min || '10' }}"
           else
-            node devloermath/scripts/pipeline.mjs --mode long --duration-min "${{ inputs.duration_min || '5' }}"
+            node devloermath/scripts/pipeline.mjs --mode long --duration-min "${{ inputs.duration_min || '10' }}"
           fi
 
       - name: Upload Long-Form Video & Thumbnail Artifacts

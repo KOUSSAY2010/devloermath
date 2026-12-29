@@ -137,14 +137,14 @@ async function buildRenderReply(config, topic, fetchImpl) {
 
 function parseLongArgs(rawArg) {
   const trimmed = String(rawArg || "").trim();
-  if (!trimmed) return { durationMin: 5, topic: "" };
+  if (!trimmed) return { durationMin: 10, topic: "" };
   const parts = trimmed.split(/\s+/);
   const firstNum = Number(parts[0]);
   if (Number.isFinite(firstNum) && /^\d+$/.test(parts[0])) {
-    const durationMin = Math.max(3, Math.min(12, Math.round(firstNum)));
+    const durationMin = Math.max(8, Math.min(15, Math.round(firstNum)));
     return { durationMin, topic: parts.slice(1).join(" ").trim() };
   }
-  return { durationMin: 5, topic: trimmed };
+  return { durationMin: 10, topic: trimmed };
 }
 
 function buildLongConfirmKeyboard(durationMin, topic) {
@@ -215,7 +215,7 @@ async function confirmLongDispatch(config, adminId, fetchImpl, callbackData = "l
     const colonIdx = rest.indexOf(":");
     const durStr = colonIdx === -1 ? rest : rest.slice(0, colonIdx);
     const embeddedTopic = colonIdx === -1 ? "" : rest.slice(colonIdx + 1);
-    durationMin = Math.max(3, Math.min(12, Math.round(Number(durStr) || 5)));
+    durationMin = Math.max(8, Math.min(15, Math.round(Number(durStr) || 10)));
 
     const pending = pendingLongRequests.get(key);
     const warmValid = pending && Date.now() - pending.createdAt <= LONG_CONFIRM_TTL_MS;
