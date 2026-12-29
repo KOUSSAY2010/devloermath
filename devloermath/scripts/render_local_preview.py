@@ -26,7 +26,7 @@ DEVLOERMATH_ROOT = SCRIPT_DIR.parent
 OUTPUT_DIR = DEVLOERMATH_ROOT / "output"
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from mix_chalk_sfx import synthesize_chalk_wav  # noqa: E402
+from mix_chalk_sfx import DEFAULT_FALLBACK_NARRATION, build_mixed_audio_track  # noqa: E402
 
 CANDIDATE_FFMPEG = [
     shutil.which("ffmpeg"),
@@ -305,8 +305,14 @@ def main() -> int:
     thumb_jpg = OUTPUT_DIR / "thumbnail.jpg"
     mixed_wav = OUTPUT_DIR / "_local_test_40s_mix.wav"
 
-    print("🎙️ Generating smooth male voiceover (en-US-GuyNeural) + synced chalk SFX...")
-    build_mixed_audio_wav(ffmpeg, mixed_wav, duration_sec=duration_sec)
+    print("🎙️ Generating smooth male voiceover (en-US-GuyNeural) + light science ambient music...")
+    build_mixed_audio_track(
+        ffmpeg_bin=ffmpeg,
+        out_wav=mixed_wav,
+        duration_sec=duration_sec,
+        narration_text=DEFAULT_FALLBACK_NARRATION,
+        music_volume=0.12,
+    )
 
     bg_color = (20, 22, 24)
     grid_color = (46, 52, 59)

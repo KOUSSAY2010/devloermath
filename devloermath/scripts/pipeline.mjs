@@ -234,8 +234,15 @@ async function main() {
         const renderedPath = findRenderedMp4(MEDIA_DIR, rawMp4Name);
         console.log(`🎞️ [Manim Render] Silent MP4 ready: ${renderedPath}`);
 
-        console.log("🎧 [Chalk SFX & Thumbnail] Mixing chalk-writing SFX synced to exact video duration...");
+        console.log("🎧 [Voiceover & Science Music] Generating male voiceover + light science ambient music...");
         const pythonBin = getPythonBin();
+        const narrationFile = path.join(OUTPUT_DIR, isLong ? "narration_long.txt" : "narration.txt");
+        const narrationText =
+          sceneResult.concept.narration ||
+          sceneResult.concept.summary ||
+          "Explore the beauty of mathematics and computer science with Devloer Math.";
+        fs.writeFileSync(narrationFile, narrationText, "utf8");
+
         const mixArgs = [
           MIX_SCRIPT,
           renderedPath,
@@ -243,10 +250,19 @@ async function main() {
           thumbnailPath,
           String(config.audio?.chalkVolume ?? 0.14),
           String(config.thumbnail?.captureRatio ?? 0.65),
+          "--narration-file",
+          narrationFile,
         ];
         if (keepTemp) mixArgs.push("--keep-temp");
 
         const mixStdout = execFileSync(pythonBin, mixArgs, { encoding: "utf8" });
+        if (!keepTemp) {
+          try {
+            fs.unlinkSync(narrationFile);
+          } catch {
+            // ignore
+          }
+        }
         const res = JSON.parse(mixStdout.trim());
         return { renderedPath, res };
       };

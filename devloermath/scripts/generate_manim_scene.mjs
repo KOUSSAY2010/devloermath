@@ -324,6 +324,8 @@ export async function generateManimScene({
         equation: "f_N(x) = e^{-0.18|x|} \\sum_{k=1}^{N} \\frac{\\sin((2k-1)x)}{2k-1}",
         summary:
           "A 16:9 multi-chapter chalkboard deep dive exploring Fourier square-wave harmonics, exponential damping, and tangent derivative slopes.",
+        narration:
+          "Welcome to Devloer Math. Today we explore how Fourier harmonics and exponential damping shape complex oscillations. Starting from a single sine wave, we add odd harmonics one by one to sculpt a sharp square wave. Then, multiplying by an exponential decay envelope tames the amplitude as we move away from the origin. Finally, our moving tangent line reveals how the instantaneous derivative behaves across each oscillation. If you enjoy visual mathematics, hit like, drop a comment, and subscribe to Devloer Math!",
         sceneClassName: "DevloerMathLongScene",
       }
     : {
@@ -332,6 +334,8 @@ export async function generateManimScene({
         equation: "y = e^{-0.22|x|} \\sin(2.4x)",
         summary:
           "A 40-second chalkboard visualization exploring how an exponential decay envelope constrains a harmonic sine wave, complete with a moving tangent derivative readout and local peak callout.",
+        narration:
+          "Look at what happens when a pure sine wave meets exponential decay. First, we set up the chalkboard axes and draw two dashed exponential boundaries. Notice the faint gray harmonic wave oscillating forever at constant height. Now watch our damped wave: as x moves away from zero, the exponential envelope squeezes every peak smaller and smaller. Tracing the tangent line shows the instantaneous slope, hitting zero right at the local peak before fading gently toward rest. If you enjoyed this visual math breakdown, hit like, leave a comment, and subscribe to Devloer Math!",
         sceneClassName: "DevloerMathScene",
       };
 
@@ -412,6 +416,7 @@ Return ONLY valid JSON with this exact shape:
   "title": "Concise visual concept title",
   "equation": "Key LaTeX equation string",
   "summary": "1-2 sentence explanation of what viewers see",
+  "narration": "Smooth, clear English male voiceover script (~85-105 words for 40s Shorts, ~350-450 words for long-form) explaining the math/CS intuition step-by-step and ending with a friendly call to like, comment, and subscribe to Devloer Math",
   "code": "Complete runnable Python Manim CE script"
 }`;
 
@@ -466,6 +471,7 @@ Return ONLY valid JSON with this exact shape:
           title: finalTitle,
           equation: String(generated.equation || "").trim(),
           summary: String(generated.summary || "").trim(),
+          narration: String(generated.narration || generated.summary || "").trim(),
           sceneClassName: validation.scene_classes[0] || sceneClass,
           source: "gemini",
           topicFingerprint: fp,

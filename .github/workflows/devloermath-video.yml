@@ -61,10 +61,10 @@ jobs:
             texlive-latex-extra \
             dvisvgm
 
-      - name: Install Manim Community Edition
+      - name: Install Manim Community Edition & Edge-TTS
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install manim
+          python3 -m pip install manim edge-tts
 
       - name: Validate Fallback Scene & Script Syntax
         run: |
