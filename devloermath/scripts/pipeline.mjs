@@ -179,6 +179,18 @@ async function main() {
     `✅ [Scene Validated] class=${sceneResult.sceneClassName} slug=${sceneResult.concept.slug} source=${sceneResult.concept.source}`
   );
 
+  // Strict no-duplicate guard: never auto-publish a repeated fallback video
+  if (
+    !dryRun &&
+    !useFallback &&
+    sceneResult.concept.fallbackReused &&
+    process.env.DEVLOERMATH_ALLOW_DUPLICATE_FALLBACK !== "true"
+  ) {
+    throw new Error(
+      `Duplicate prevention triggered: ${sceneResult.concept.fallbackNote || "Fallback topic already published."} Refusing to upload a duplicate video.`
+    );
+  }
+
   const safeSlug = sceneResult.concept.slug.replace(/[^a-z0-9-]+/g, "-") || "math-video";
   const rawMp4Name = `${safeSlug}_${isLong ? "long_" : ""}silent.mp4`;
   const finalMp4Path = path.join(OUTPUT_DIR, `${safeSlug}_${isLong ? "long_" : ""}final.mp4`);

@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: "0 12,22 * * *" # 2 silent math shorts per day (12:00 & 22:00 UTC)
+    - cron: "0 8,16 * * *" # 2 Shorts per day: 09:00 AM & 17:00 PM local (UTC+1, 2h after 15:00 long-form)
 
 concurrency:
   group: devloermath-manim-pipeline

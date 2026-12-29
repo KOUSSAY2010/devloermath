@@ -54,9 +54,9 @@
     ]
   },
   "audio": {
-    "mode": "silent_with_chalk_sfx",
-    "voiceover": false,
-    "chalkVolume": 0.14,
+    "mode": "voiceover_with_science_ambient",
+    "voiceover": true,
+    "chalkVolume": 0.24,
     "sampleRate": 44100
   },
   "thumbnail": {

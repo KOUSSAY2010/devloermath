@@ -1,9 +1,9 @@
 name: Devloer Math — Daily Long-Form 3D Video (16:9)
 
-# Runs automatically once per day (17:00 UTC) + manual trigger via /long in @devloermathbot
+# Runs automatically once per day at 15:00 local (14:00 UTC) + manual trigger via /long in @devloermathbot
 on:
   schedule:
-    - cron: "0 17 * * *"
+    - cron: "0 14 * * *"
   workflow_dispatch:
     inputs:
       topic:

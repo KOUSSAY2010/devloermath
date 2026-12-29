@@ -102,17 +102,32 @@ def synthesize_science_ambient_wav(
     wav_path: Path,
     duration_sec: float,
     sample_rate: int = 44100,
-    volume: float = 0.14,
+    volume: float = 0.22,
 ) -> Path:
-    """Synthesizes a calm, warm science/math ambient pad (pure harmonics, zero harsh noise)."""
+    """Synthesizes a rich, warm 4-chord science/math ambient soundtrack (Am7-Fmaj7-Cmaj7-G6)
+    with gentle electric-piano arpeggio plucks and zero harsh noise.
+    """
     safe_duration = max(0.5, float(duration_sec))
     n_samples = max(1, int(round(safe_duration * sample_rate)))
 
-    fade_in = min(int(0.60 * sample_rate), n_samples // 4)
-    fade_out = min(int(1.20 * sample_rate), n_samples // 3)
-    amp = max(0.02, min(0.45, float(volume)))
+    fade_in = min(int(0.80 * sample_rate), n_samples // 4)
+    fade_out = min(int(1.50 * sample_rate), n_samples // 3)
+    amp = max(0.03, min(0.45, float(volume)))
 
-    # Two warm suspended chords alternating smoothly every 10 seconds (D-sus2 <-> A-sus2 feel)
+    # 4-chord progression (8 seconds per chord = 32s loop)
+    chords = [
+        # Am7: A2, E3, G3, C4, E4
+        (110.00, 164.81, 196.00, 261.63, 329.63),
+        # Fmaj7: F2, C3, E3, A3, C4
+        (87.31, 130.81, 164.81, 220.00, 261.63),
+        # Cmaj7: C3, G3, B3, E4, G4
+        (130.81, 196.00, 246.94, 329.63, 392.00),
+        # G6: G2, D3, E3, B3, D4
+        (98.00, 146.83, 164.81, 246.94, 293.66),
+    ]
+    chord_dur = 8.0
+    arp_step = 0.80  # 75 BPM gentle pulse
+
     two_pi = 2.0 * math.pi
     wav_path.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(wav_path), "wb") as wf:
@@ -124,28 +139,46 @@ def synthesize_science_ambient_wav(
         for i in range(n_samples):
             t = i / sample_rate
 
-            # Smooth crossfade between chord A and chord B over a 20s cycle
-            blend = 0.5 - 0.5 * math.cos(two_pi * 0.05 * t)
+            # Smooth chord crossfade over 1.6s at chord boundaries
+            pos = t / chord_dur
+            idx_a = int(pos) % 4
+            idx_b = (idx_a + 1) % 4
+            frac = pos - math.floor(pos)
+            # Crossfade only in last 20% of each 8s chord
+            blend = 0.0
+            if frac > 0.80:
+                blend = 0.5 - 0.5 * math.cos(math.pi * (frac - 0.80) / 0.20)
 
-            # Chord A: D3 (146.83), A3 (220.0), E4 (329.63), A4 (440.0)
-            chord_a = (
-                0.38 * math.sin(two_pi * 146.83 * t)
-                + 0.28 * math.sin(two_pi * 220.00 * t + 0.4)
-                + 0.18 * math.sin(two_pi * 329.63 * t + 0.9)
-                + 0.08 * math.sin(two_pi * 440.00 * t + 1.3)
-            )
-            # Chord B: C3 (130.81), G3 (196.0), D4 (293.66), G4 (392.0)
-            chord_b = (
-                0.38 * math.sin(two_pi * 130.81 * t)
-                + 0.28 * math.sin(two_pi * 196.00 * t + 0.3)
-                + 0.18 * math.sin(two_pi * 293.66 * t + 0.8)
-                + 0.08 * math.sin(two_pi * 392.00 * t + 1.1)
-            )
+            ca = chords[idx_a]
+            cb = chords[idx_b]
 
-            pad = (1.0 - blend) * chord_a + blend * chord_b
-            # Gentle breathing LFO + subtle warm sub-bass
-            lfo = 0.78 + 0.22 * math.sin(two_pi * 0.12 * t)
-            sub = 0.18 * math.sin(two_pi * 73.42 * t)
+            pad_a = (
+                0.34 * math.sin(two_pi * ca[1] * t)
+                + 0.26 * math.sin(two_pi * ca[2] * t + 0.4)
+                + 0.20 * math.sin(two_pi * ca[3] * t + 0.8)
+                + 0.10 * math.sin(two_pi * ca[4] * t + 1.2)
+            )
+            pad_b = (
+                0.34 * math.sin(two_pi * cb[1] * t)
+                + 0.26 * math.sin(two_pi * cb[2] * t + 0.3)
+                + 0.20 * math.sin(two_pi * cb[3] * t + 0.7)
+                + 0.10 * math.sin(two_pi * cb[4] * t + 1.1)
+            )
+            pad = (1.0 - blend) * pad_a + blend * pad_b
+
+            # Soft electric-piano / bell arpeggio note on each 0.8s beat
+            arp_idx = int(t / arp_step)
+            arp_t = t - arp_idx * arp_step
+            note_freq = ca[1 + (arp_idx % 4)] * 2.0  # One octave above pad
+            arp_env = math.exp(-arp_t * 3.8) * min(1.0, arp_t / 0.015)
+            arp = (
+                0.28 * math.sin(two_pi * note_freq * arp_t)
+                + 0.08 * math.sin(two_pi * (note_freq * 2.0) * arp_t)
+            ) * arp_env
+
+            # Warm sub-bass root + slow breathing LFO
+            sub = 0.20 * ((1.0 - blend) * math.sin(two_pi * ca[0] * t) + blend * math.sin(two_pi * cb[0] * t))
+            lfo = 0.82 + 0.18 * math.sin(two_pi * 0.125 * t)
 
             master = 1.0
             if fade_in > 0 and i < fade_in:
@@ -153,7 +186,7 @@ def synthesize_science_ambient_wav(
             elif fade_out > 0 and i > n_samples - fade_out:
                 master = max(0.0, (n_samples - i) / max(1, fade_out))
 
-            sample = max(-0.98, min(0.98, (pad * lfo + sub) * amp * master))
+            sample = max(-0.98, min(0.98, (pad * lfo + arp + sub) * amp * master))
             chunk.extend(struct.pack("<h", int(sample * 32767)))
 
             if len(chunk) >= 8192:
@@ -262,7 +295,8 @@ def build_mixed_audio_track(
             sample_rate=sample_rate,
         )
         has_vo = len(segments) > 0
-        effective_music_vol = min(0.11, music_volume) if has_vo else music_volume
+        # Raised music floor so the science soundtrack is clearly audible alongside crisp voiceover
+        effective_music_vol = min(0.20, music_volume) if has_vo else music_volume
         synthesize_science_ambient_wav(
             ambient_wav,
             duration_sec=duration_sec,
