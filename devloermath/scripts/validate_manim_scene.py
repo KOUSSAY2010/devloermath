@@ -5,6 +5,8 @@ Checks:
 2. Only allowlisted safe imports (manim, math, numpy, random, etc.).
 3. No dangerous builtins/calls (eval, exec, __import__, open, subprocess, etc.).
 4. Defines at least one Manim Scene subclass with a construct(self) method.
+5. Anti-filler guards: caps single self.wait(...) duration, rejects filler wait loops,
+   and checks minimum estimated duration.
 """
 
 from __future__ import annotations
@@ -79,7 +81,18 @@ def _extract_numeric_run_time(call: ast.Call, default: float = 1.0) -> float:
     return default
 
 
-def validate_scene_source(source: str, min_duration_sec: float = 0.0) -> dict:
+def _get_constant_range_count(iter_node: ast.AST) -> int | None:
+    if isinstance(iter_node, ast.Call) and isinstance(iter_node.func, ast.Name) and iter_node.func.id == "range":
+        if len(iter_node.args) == 1 and isinstance(iter_node.args[0], ast.Constant) and isinstance(iter_node.args[0].value, int):
+            return iter_node.args[0].value
+    return None
+
+
+def validate_scene_source(
+    source: str,
+    min_duration_sec: float = 0.0,
+    max_wait_sec: float = 0.0,
+) -> dict:
     errors: list[str] = []
     if not source or not source.strip():
         return {
@@ -87,6 +100,9 @@ def validate_scene_source(source: str, min_duration_sec: float = 0.0) -> dict:
             "errors": ["Scene source code is empty."],
             "scene_classes": [],
             "estimated_duration_sec": 0.0,
+            "play_duration_sec": 0.0,
+            "wait_duration_sec": 0.0,
+            "max_single_wait_sec": 0.0,
         }
 
     try:
@@ -97,10 +113,15 @@ def validate_scene_source(source: str, min_duration_sec: float = 0.0) -> dict:
             "errors": [f"SyntaxError at line {exc.lineno}: {exc.msg}"],
             "scene_classes": [],
             "estimated_duration_sec": 0.0,
+            "play_duration_sec": 0.0,
+            "wait_duration_sec": 0.0,
+            "max_single_wait_sec": 0.0,
         }
 
     scene_classes: list[str] = []
-    estimated_duration = 0.0
+    play_duration = 0.0
+    wait_duration = 0.0
+    max_single_wait = 0.0
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -116,6 +137,20 @@ def validate_scene_source(source: str, min_duration_sec: float = 0.0) -> dict:
             elif root not in ALLOWED_IMPORTS:
                 errors.append(f"Disallowed import from '{node.module}' at line {node.lineno}.")
 
+        elif isinstance(node, ast.For):
+            count = _get_constant_range_count(node.iter)
+            if count is not None and count >= 6:
+                has_wait = any(
+                    isinstance(sub, ast.Call)
+                    and isinstance(sub.func, ast.Attribute)
+                    and sub.func.attr == "wait"
+                    for sub in ast.walk(node)
+                )
+                if has_wait:
+                    errors.append(
+                        f"Repetitive wait loop (range({count}) with self.wait) disallowed at line {node.lineno}."
+                    )
+
         elif isinstance(node, ast.Call):
             if isinstance(node.func, ast.Name) and node.func.id in FORBIDDEN_NAMES:
                 errors.append(f"Forbidden call '{node.func.id}()' at line {node.lineno}.")
@@ -129,8 +164,17 @@ def validate_scene_source(source: str, min_duration_sec: float = 0.0) -> dict:
                 "__import__",
             }:
                 errors.append(f"Forbidden method call '.{node.func.attr}()' at line {node.lineno}.")
-            elif isinstance(node.func, ast.Attribute) and node.func.attr in {"play", "wait"}:
-                estimated_duration += _extract_numeric_run_time(node, default=1.0)
+            elif isinstance(node.func, ast.Attribute) and node.func.attr == "play":
+                play_duration += _extract_numeric_run_time(node, default=1.0)
+            elif isinstance(node.func, ast.Attribute) and node.func.attr == "wait":
+                w_dur = _extract_numeric_run_time(node, default=1.0)
+                wait_duration += w_dur
+                if w_dur > max_single_wait:
+                    max_single_wait = w_dur
+                if max_wait_sec > 0 and w_dur > max_wait_sec:
+                    errors.append(
+                        f"Single self.wait({w_dur}s) at line {node.lineno} exceeds anti-filler cap ({max_wait_sec}s)."
+                    )
 
         elif isinstance(node, ast.Name) and node.id in {"__builtins__", "__subclasses__"}:
             errors.append(f"Forbidden identifier '{node.id}' at line {node.lineno}.")
@@ -160,10 +204,15 @@ def validate_scene_source(source: str, min_duration_sec: float = 0.0) -> dict:
             "No valid Manim Scene subclass with a construct(self) method was found."
         )
 
-    estimated_duration = round(estimated_duration, 2)
+    estimated_duration = round(play_duration + wait_duration, 2)
     if min_duration_sec > 0 and estimated_duration < min_duration_sec:
         errors.append(
             f"Estimated scene duration ({estimated_duration}s) is below required minimum ({min_duration_sec}s)."
+        )
+
+    if estimated_duration >= 30.0 and play_duration > 0 and (wait_duration / estimated_duration) > 0.45:
+        errors.append(
+            f"Excessive static wait time ({round(wait_duration, 1)}s of {estimated_duration}s > 45% dead-air limit)."
         )
 
     return {
@@ -171,10 +220,17 @@ def validate_scene_source(source: str, min_duration_sec: float = 0.0) -> dict:
         "errors": errors,
         "scene_classes": scene_classes,
         "estimated_duration_sec": estimated_duration,
+        "play_duration_sec": round(play_duration, 2),
+        "wait_duration_sec": round(wait_duration, 2),
+        "max_single_wait_sec": round(max_single_wait, 2),
     }
 
 
-def validate_scene_file(file_path: str | Path, min_duration_sec: float = 0.0) -> dict:
+def validate_scene_file(
+    file_path: str | Path,
+    min_duration_sec: float = 0.0,
+    max_wait_sec: float = 0.0,
+) -> dict:
     path = Path(file_path)
     if not path.exists():
         return {
@@ -182,9 +238,16 @@ def validate_scene_file(file_path: str | Path, min_duration_sec: float = 0.0) ->
             "errors": [f"Scene file not found: {path}"],
             "scene_classes": [],
             "estimated_duration_sec": 0.0,
+            "play_duration_sec": 0.0,
+            "wait_duration_sec": 0.0,
+            "max_single_wait_sec": 0.0,
         }
     source = path.read_text(encoding="utf-8")
-    return validate_scene_source(source, min_duration_sec=min_duration_sec)
+    return validate_scene_source(
+        source,
+        min_duration_sec=min_duration_sec,
+        max_wait_sec=max_wait_sec,
+    )
 
 
 def main() -> int:
@@ -193,7 +256,7 @@ def main() -> int:
             json.dumps(
                 {
                     "valid": False,
-                    "errors": ["Usage: validate_manim_scene.py <scene.py> [--min-duration N]"],
+                    "errors": ["Usage: validate_manim_scene.py <scene.py> [--min-duration N] [--max-wait N]"],
                     "estimated_duration_sec": 0.0,
                 }
             )
@@ -206,7 +269,13 @@ def main() -> int:
         if idx + 1 < len(sys.argv):
             min_dur = float(sys.argv[idx + 1])
 
-    result = validate_scene_file(sys.argv[1], min_duration_sec=min_dur)
+    max_wait = 0.0
+    if "--max-wait" in sys.argv:
+        idx = sys.argv.index("--max-wait")
+        if idx + 1 < len(sys.argv):
+            max_wait = float(sys.argv[idx + 1])
+
+    result = validate_scene_file(sys.argv[1], min_duration_sec=min_dur, max_wait_sec=max_wait)
     print(json.dumps(result))
     return 0 if result["valid"] else 1
 

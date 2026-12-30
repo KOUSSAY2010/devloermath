@@ -11,9 +11,9 @@ on:
         required: false
         default: ""
       duration_min:
-        description: "Target duration in minutes (8-15)"
+        description: "Duration mode: 'auto' (topic-driven 90-480s) or explicit minutes (2-10)"
         required: false
-        default: "10"
+        default: "auto"
       metadata_lang:
         description: "Metadata preset: en, ar, or bilingual"
         required: false
@@ -73,7 +73,7 @@ jobs:
 
       - name: Validate Long-Form Scene & Script Syntax
         run: |
-          python3 devloermath/scripts/validate_manim_scene.py devloermath/scenes/fallback_long_scene.py --min-duration 540
+          python3 devloermath/scripts/validate_manim_scene.py devloermath/scenes/fallback_long_scene.py --min-duration 90 --max-wait 12
           node --check devloermath/scripts/generate_manim_scene.mjs
           node --check devloermath/scripts/pipeline.mjs
           python3 -m py_compile devloermath/scripts/mix_chalk_sfx.py devloermath/scripts/upload_long_youtube.py auto_publish/scripts/upload_youtube.py
@@ -84,13 +84,13 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           DEVLOERMATH_MODE: "long"
           DEVLOERMATH_LONG_TOPIC: ${{ inputs.topic }}
-          DEVLOERMATH_LONG_DURATION_MIN: ${{ inputs.duration_min || '10' }}
+          DEVLOERMATH_LONG_DURATION_MIN: ${{ inputs.duration_min || 'auto' }}
           DEVLOERMATH_METADATA_LANG: ${{ inputs.metadata_lang || 'en' }}
         run: |
           if [ "${{ inputs.use_fallback }}" = "true" ]; then
-            node devloermath/scripts/pipeline.mjs --mode long --fallback --duration-min "${{ inputs.duration_min || '10' }}"
+            node devloermath/scripts/pipeline.mjs --mode long --fallback --duration-min "${{ inputs.duration_min || 'auto' }}"
           else
-            node devloermath/scripts/pipeline.mjs --mode long --duration-min "${{ inputs.duration_min || '10' }}"
+            node devloermath/scripts/pipeline.mjs --mode long --duration-min "${{ inputs.duration_min || 'auto' }}"
           fi
 
       - name: Upload Long-Form Video & Thumbnail Artifacts

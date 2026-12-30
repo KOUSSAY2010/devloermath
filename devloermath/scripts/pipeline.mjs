@@ -94,9 +94,11 @@ async function main() {
   const modeArg = (parseArgValue("--mode") || process.env.DEVLOERMATH_MODE || "short").trim().toLowerCase();
   const mode = modeArg === "long" ? "long" : "short";
   const isLong = mode === "long";
-  const durationMin = Number(
-    parseArgValue("--duration-min") || process.env.DEVLOERMATH_LONG_DURATION_MIN || 5
-  );
+  const rawDurationMin =
+    parseArgValue("--duration-min") || process.env.DEVLOERMATH_LONG_DURATION_MIN || "auto";
+  const isAutoDuration =
+    isLong && String(rawDurationMin).trim().toLowerCase() === "auto";
+  const durationMin = isAutoDuration ? "auto" : Number(rawDurationMin) || 4;
   const topicHint =
     parseArgValue("--topic") ||
     (isLong ? process.env.DEVLOERMATH_LONG_TOPIC : process.env.DEVLOERMATH_TOPIC) ||
@@ -201,14 +203,18 @@ async function main() {
   );
 
   const renderCfg = isLong ? config.longForm || {} : config.video || {};
-  const renderWidth = Number(renderCfg.width || (isLong ? 1920 : 1080));
-  const renderHeight = Number(renderCfg.height || (isLong ? 1080 : 1920));
-  const renderFps = Number(renderCfg.fps || 30);
+  const renderWidth = Number(renderCfg.width || (isLong ? 1280 : 1080));
+  const renderHeight = Number(renderCfg.height || (isLong ? 720 : 1920));
+  const renderFps = Number(renderCfg.fps || (isLong ? 24 : 30));
   const minDurationSec = Number(
-    isLong ? renderCfg.minDurationSec ?? 180 : renderCfg.minDurationSec ?? 32
+    isLong ? renderCfg.minDurationSec ?? 90 : renderCfg.minDurationSec ?? 32
   );
   const targetDurationSec = Number(
-    isLong ? Math.max(180, durationMin * 60) : renderCfg.targetDurationSec ?? 40
+    isLong
+      ? isAutoDuration
+        ? sceneResult.validation?.estimated_duration_sec || 135
+        : Math.max(90, Number(durationMin) * 60)
+      : renderCfg.targetDurationSec ?? 40
   );
   let durationSec = targetDurationSec;
   let chalkResult = null;
@@ -309,7 +315,7 @@ async function main() {
         }
       }
 
-      if (durationSec < Math.max(isLong ? 180 : 30, minDurationSec)) {
+      if (durationSec < Math.max(isLong ? 90 : 30, minDurationSec)) {
         throw new Error(
           `Rendered video duration (${durationSec.toFixed(2)}s) failed strict minimum duration guard (${minDurationSec}s). Refusing to publish.`
         );

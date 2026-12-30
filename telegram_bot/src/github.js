@@ -79,13 +79,16 @@ export async function dispatchWorkflow(
 
 export async function dispatchLongWorkflow(
   config,
-  { topic = "", durationMin = 10, useFallback = false, fetchImpl = globalThis.fetch, retries = 2, baseDelayMs = 400 } = {}
+  { topic = "", durationMin = "auto", useFallback = false, fetchImpl = globalThis.fetch, retries = 2, baseDelayMs = 400 } = {}
 ) {
-  const safeDuration = Math.max(8, Math.min(15, Math.round(Number(durationMin) || 10)));
+  const isAuto = String(durationMin ?? "auto").trim().toLowerCase() === "auto" || !durationMin;
+  const safeDuration = isAuto
+    ? "auto"
+    : String(Math.max(2, Math.min(10, Math.round(Number(durationMin) || 4))));
   return _dispatchTargetWorkflow(config, {
     workflowName: config.githubLongWorkflow || "devloermath-long.yml",
     inputs: {
-      duration_min: String(safeDuration),
+      duration_min: safeDuration,
       ...(topic ? { topic: String(topic).trim().slice(0, 140) } : {}),
       ...(useFallback ? { use_fallback: true } : {}),
     },
@@ -139,7 +142,7 @@ async function _dispatchTargetWorkflow(
       workflow: workflowName,
       ref: config.githubRef || "main",
       topic: inputs.topic || "",
-      durationMin: inputs.duration_min ? Number(inputs.duration_min) : null,
+      durationMin: inputs.duration_min || null,
       actionsUrl: `https://github.com/${config.githubRepo}/actions/workflows/${workflowName}`,
     };
   }

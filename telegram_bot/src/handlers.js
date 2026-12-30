@@ -137,14 +137,17 @@ async function buildRenderReply(config, topic, fetchImpl) {
 
 function parseLongArgs(rawArg) {
   const trimmed = String(rawArg || "").trim();
-  if (!trimmed) return { durationMin: 10, topic: "" };
+  if (!trimmed) return { durationMin: "auto", topic: "" };
   const parts = trimmed.split(/\s+/);
+  if (parts[0].toLowerCase() === "auto") {
+    return { durationMin: "auto", topic: parts.slice(1).join(" ").trim() };
+  }
   const firstNum = Number(parts[0]);
   if (Number.isFinite(firstNum) && /^\d+$/.test(parts[0])) {
-    const durationMin = Math.max(8, Math.min(15, Math.round(firstNum)));
+    const durationMin = Math.max(2, Math.min(10, Math.round(firstNum)));
     return { durationMin, topic: parts.slice(1).join(" ").trim() };
   }
-  return { durationMin: 10, topic: trimmed };
+  return { durationMin: "auto", topic: trimmed };
 }
 
 function buildLongConfirmKeyboard(durationMin, topic) {
@@ -191,11 +194,11 @@ function createLongConfirmation(config, adminId, rawArg) {
   return {
     keyboard: buildLongConfirmKeyboard(durationMin, topic),
     text: [
-      "🎥 تأكيد تشغيل فيديو طويل (يدوي فقط — بدون جدولة)",
+      "🎥 تأكيد تشغيل فيديو طويل (16:9)",
       "",
       `• الـ Workflow: ${status.githubLongWorkflow}`,
-      "• الأبعاد: 1920x1080 (16:9)",
-      `• المدة المستهدفة: ${durationMin} دقائق`,
+      "• الأبعاد: 1280x720 (16:9 3D)",
+      `• المدة: ${durationMin === "auto" ? "تلقائية حسب عمق الموضوع (auto)" : `${durationMin} دقائق`}`,
       `• الموضوع: ${topic || "تلقائي (يختاره Gemini)"}`,
       "• النشر: عام (public) بدون #Shorts",
       "",
@@ -206,7 +209,7 @@ function createLongConfirmation(config, adminId, rawArg) {
 
 async function confirmLongDispatch(config, adminId, fetchImpl, callbackData = "long_confirm") {
   const key = String(adminId);
-  let durationMin = 5;
+  let durationMin = "auto";
   let topic = "";
 
   if (callbackData.startsWith("lc:")) {
@@ -215,7 +218,10 @@ async function confirmLongDispatch(config, adminId, fetchImpl, callbackData = "l
     const colonIdx = rest.indexOf(":");
     const durStr = colonIdx === -1 ? rest : rest.slice(0, colonIdx);
     const embeddedTopic = colonIdx === -1 ? "" : rest.slice(colonIdx + 1);
-    durationMin = Math.max(8, Math.min(15, Math.round(Number(durStr) || 10)));
+    durationMin =
+      durStr.toLowerCase() === "auto"
+        ? "auto"
+        : Math.max(2, Math.min(10, Math.round(Number(durStr) || 4)));
 
     const pending = pendingLongRequests.get(key);
     const warmValid = pending && Date.now() - pending.createdAt <= LONG_CONFIRM_TTL_MS;
@@ -248,7 +254,7 @@ async function confirmLongDispatch(config, adminId, fetchImpl, callbackData = "l
         "🚀 تم إرسال أمر الفيديو الطويل بنجاح!",
         `المستودع: ${res.repo}`,
         `الـ Workflow: ${res.workflow} (${res.ref})`,
-        `المدة المستهدفة: ${res.durationMin} دقائق`,
+        `المدة: ${res.durationMin === "auto" ? "تلقائية حسب الموضوع (auto)" : `${res.durationMin} دقائق`}`,
         res.topic ? `الموضوع: ${res.topic}` : "الموضوع: تلقائي (يختاره Gemini)",
         `الرابط: ${res.actionsUrl}`,
       ].join("\n"),

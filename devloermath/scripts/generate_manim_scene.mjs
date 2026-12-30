@@ -263,11 +263,14 @@ async function callGeminiJson(
   throw lastError || new Error("Gemini API call failed after retries.");
 }
 
-export function validateManimSceneFile(scenePath, minDurationSec = 32) {
+export function validateManimSceneFile(scenePath, minDurationSec = 32, maxWaitSec = 12) {
   const pythonBin = getPythonBin();
   const args = [VALIDATOR_PATH, scenePath];
   if (minDurationSec > 0) {
     args.push("--min-duration", String(minDurationSec));
+  }
+  if (maxWaitSec > 0) {
+    args.push("--max-wait", String(maxWaitSec));
   }
   try {
     const stdout = execFileSync(pythonBin, args, {
@@ -303,36 +306,43 @@ export async function generateManimScene({
   outputScenePath,
   useFallbackOnly = false,
   mode = "short",
-  durationMin = 5,
+  durationMin = "auto",
 }) {
   const isLong = mode === "long";
   const longCfg = config.longForm || {};
   const sceneClass = isLong
     ? longCfg.sceneClassName || "DevloerMathLongScene"
     : config.video?.sceneClassName || "DevloerMathScene";
+  const isAutoDuration =
+    isLong &&
+    (String(durationMin ?? "auto").trim().toLowerCase() === "auto" || !durationMin);
+  const explicitMinutes = isAutoDuration
+    ? null
+    : Math.max(2, Math.min(10, Number(durationMin) || 4));
   const targetDuration = isLong
-    ? Math.max(180, Math.min(720, Number(durationMin || longCfg.defaultDurationMin || 5) * 60))
+    ? isAutoDuration
+      ? "auto (90-360s sized to topic depth)"
+      : Math.max(90, Math.min(600, explicitMinutes * 60))
     : config.video?.targetDurationSec || 40;
   const minDurationSec = isLong
-    ? longCfg.minDurationSec || 180
+    ? longCfg.minDurationSec || 90
     : config.video?.minDurationSec || 32;
+  const maxWaitSec = isLong ? longCfg.maxWaitSec || 12 : 12;
   const fallbackSourcePath = isLong ? FALLBACK_LONG_SCENE_PATH : FALLBACK_SCENE_PATH;
 
   const baseFallback = isLong
     ? {
-        baseSlug: "3d-wave-fourier-damping-deep-dive",
-        title: "3D Wave Interference & Fourier Damping — 10-Minute Visual Deep Dive",
-        equation: "z(x,y) = e^{-0.22\\sqrt{x^2+y^2}} \\cos(2.2\\sqrt{x^2+y^2})",
+        baseSlug: "gabriels-horn-paradox-3d",
+        title: "Gabriel's Horn Paradox: Finite Volume, Infinite Surface",
+        equation: "V = \\pi \\int_{1}^{\\infty} x^{-2}\\,dx = \\pi, \\quad A = \\infty",
         summary:
-          "A 10-minute 3D + 2D chalkboard deep dive exploring radial damped waves in 3D, Fourier square-wave harmonics, exponential envelopes, and tangent derivative slopes.",
+          "A high-retention 3D exploration of Gabriel's Horn showing disc slicing, finite volume vs infinite surface area integrals, and the paint paradox.",
         narration: [
-          "Welcome to Devloer Math. In this ten-minute visual deep dive, we explore one of the most elegant ideas in physics, signal processing, and applied mathematics: how wave interference, Fourier harmonics, and exponential damping work together across two and three dimensions. Look closely at this three-dimensional surface. Every ripple radiates outward from the origin, governed by a cosine wave multiplied by an exponentially decaying envelope.",
-          "As the camera orbits around our three-dimensional axes, notice how the central peak rises tall while each surrounding ring loses energy smoothly. Now watch this golden parametric spiral tracing directly along the surface. It shows how a moving particle experiences both radial oscillation and steady outward attenuation at the same time—just like ripples on water, acoustic vibrations in a drumhead, or electromagnetic waves in a lossy medium.",
-          "Next, we flatten our perspective into a two-dimensional chalkboard cross-section so we can build the wave from pure sine components using Fourier series. Starting with N equals one, we have a single smooth sine wave. When we add the third harmonic, the peaks flatten and the sides steepen. At N equals seven and fifteen, the curve rapidly converges toward a crisp square-wave profile, revealing how sharp edges are actually built from smooth circular frequencies.",
-          "Before we apply damping to this high-order Fourier wave, if you are enjoying this visual breakdown, take a moment to hit the like button, leave a comment with the next math or computer science topic you want visualized, and subscribe to Devloer Math so you never miss our daily animations.",
-          "Now let us multiply our twenty-five-term Fourier sum by the exponential decay envelope e to the minus zero point one eight times the absolute value of x. Notice how the dashed green boundary curves squeeze the oscillations symmetrically toward zero as we move away from the vertical axis, taming sharp discontinuities into a localized wave packet.",
-          "To understand how fast the wave changes at every point, we introduce a moving tangent line along the damped curve. Watch the live readout of d y over d x at the bottom. Whenever the point crosses a crest or trough, the derivative passes cleanly through zero, while the steepest slopes appear right between peaks where energy transfers most rapidly.",
-          "Thank you for watching this deep dive on Devloer Math. Remember to hit like, share your thoughts in the comments, and subscribe for two fresh math Shorts and one full deep dive every single day!"
+          "How can a 3D funnel hold a finite amount of paint, yet require an infinite amount of paint to coat its outside? Welcome to Gabriel's Horn, one of the most famous paradoxes in calculus.",
+          "Rotate the curve y equals one over x around the x-axis starting from x equals one. As x grows, the shaded 3D surface narrows endlessly toward zero, forming an infinitely long horn.",
+          "To measure its volume, we slice the horn into thin circular discs of radius one over x. Because each disc area shrinks as one over x squared, the infinite integral converges cleanly to pi — about three point one four.",
+          "Yet when we measure the surface area, the circumference only shrinks as one over x. Integrating one over x gives the natural logarithm, which diverges slowly to infinity.",
+          "So mathematically you can fill the horn with pi liters of paint, even though its surface area is infinite. In reality, paint has atomic thickness, which breaks the ideal mathematical continuum. Hit like, leave a comment, and subscribe to Devloer Math for more!"
         ].join("\n\n"),
         sceneClassName: "DevloerMathLongScene",
       }
@@ -371,7 +381,7 @@ export async function generateManimScene({
     }
     fs.mkdirSync(path.dirname(outputScenePath), { recursive: true });
     fs.copyFileSync(fallbackSourcePath, outputScenePath);
-    const validation = validateManimSceneFile(outputScenePath, minDurationSec);
+    const validation = validateManimSceneFile(outputScenePath, minDurationSec, maxWaitSec);
     if (!validation.valid) {
       throw new Error(`Fallback scene failed validation: ${validation.errors.join("; ")}`);
     }
@@ -385,18 +395,16 @@ export async function generateManimScene({
   }
 
   const aspectPrompt = isLong
-    ? `creating horizontal 16:9 (1920x1080) long-form 3D + 2D chalkboard deep-dive animations in Manim Community Edition for @DevloerMath.`
+    ? `creating horizontal 16:9 (1280x720) high-retention 3D + 2D visual math & CS animations in Manim Community Edition for @DevloerMath (inspired by 3Blue1Brown / Gabriel's Horn paradox storytelling).`
     : `creating vertical 9:16 animations in Manim Community Edition for @DevloerMath.`;
   const frameReq = isLong
-    ? `1. Pixel size 1280x720, frame_width=16, frame_height=9, background_color="${config.video?.backgroundColor || "#141618"}". Use ThreeDScene with ThreeDAxes, Surface(resolution=(24, 24)), ParametricFunction, ambient camera rotation, and add_fixed_in_frame_mobjects for HUD/titles!`
+    ? `1. Pixel size 1280x720, frame_width=16, frame_height=9, background_color="#0D1117". Use ThreeDScene with ThreeDAxes, shaded/metallic Surface(resolution=(26, 22), checkerboard_colors=["#4ECDC4", "#1F6F78"]), ValueTracker disc/shell slicing or parameter sweeps, and add_fixed_in_frame_mobjects for crisp LaTeX derivations and concise bilingual EN/AR callouts!`
     : `1. Pixel size 1080x1920, frame_width=9, frame_height=16, background_color="${config.video?.backgroundColor || "#141618"}".`;
   const pacingReq = isLong
-    ? `4. STRICT MULTI-CHAPTER PACING: Total animation duration MUST be around ${targetDuration} seconds (~10 minutes, strictly >= ${minDurationSec}s). Use explicit numeric run_time=... on every self.play(...) and self.wait(...) across 5 rich chapters:
-   - Chapter 1 (~110s): 3D surface / geometry intro with camera orbit & parametric trail
-   - Chapter 2 (~150s): Step-by-step mathematical decomposition / algorithm build-up
-   - Chapter 3 (~130s): Mid-video Like/Comment/Subscribe reminder + core transformation
-   - Chapter 4 (~140s): Live ValueTracker tangent/derivative/parameter exploration
-   - Chapter 5 (~70s): Summary + LIKE, COMMENT, SUBSCRIBE + Heart outro`
+    ? `4. DYNAMIC TOPIC-DRIVEN PACING (ZERO DEAD AIR):
+   - ${isAutoDuration ? "Size the total duration dynamically to the topic's natural depth (typically 105-160s for a crisp paradox/intuition, or 180-320s for a multi-step proof; strictly >= 90s)." : `Target ~${targetDuration}s (strictly >= ${minDurationSec}s).`}
+   - Structure into high-retention beats: Intuition/3D Hook -> Formula -> Disc/Shell Slicing or Live Sweeps -> Limit/Numerical Check -> Real-vs-Math Paradox/Insight -> LIKE/COMMENT/SUBSCRIBE + Heart outro.
+   - STRICT ANTI-FILLER: NEVER use self.wait(...) longer than 5 seconds, NEVER use repetitive wait loops, and keep continuous visual motion throughout.`
     : `4. STRICT MULTI-BEAT PACING: Total animation duration MUST be strictly between 35 and 45 seconds (target ~${targetDuration}s, NEVER a short 8s clip). Use explicit numeric run_time=... on every self.play(...) and self.wait(...) across 4 beats:
    - Beat 1 (~8s): Chalkboard grid, title, equation, axes & reference envelope/guide intro
    - Beat 2 (~10s): Main mathematical curve/algorithm trace
@@ -429,7 +437,7 @@ Return ONLY valid JSON with this exact shape:
   "title": "Concise visual concept title",
   "equation": "Key LaTeX equation string",
   "summary": "1-2 sentence explanation of what viewers see",
-  "narration": "Detailed, steady-paced English male voiceover script separated into chapters with \\n\\n (~95-110 words in 3 paragraphs for 40s Shorts; ~900-1200 words across 6-7 detailed chapters for 10-minute long-form videos) explaining EVERY visual step from start to finish, including a natural mid-video and ending call to like, comment, and subscribe to Devloer Math",
+  "narration": "Steady-paced English male voiceover script separated into beats with \\n\\n (~95-110 words for 40s Shorts; ~260-750 words matched dynamically to the video duration at ~145 words/min for long-form) explaining EVERY visual step clearly with zero dead air and ending with a call to like, comment, and subscribe to Devloer Math",
   "code": "Complete runnable Python Manim CE script"
 }`;
 
@@ -465,7 +473,7 @@ Return ONLY valid JSON with this exact shape:
 
     fs.mkdirSync(path.dirname(outputScenePath), { recursive: true });
     fs.writeFileSync(outputScenePath, generated.code, "utf8");
-    const validation = validateManimSceneFile(outputScenePath, minDurationSec);
+    const validation = validateManimSceneFile(outputScenePath, minDurationSec, maxWaitSec);
     if (validation.valid) {
       const uniqueSlug = ensureUniqueSlug(generated.slug || `math-curve-${Date.now()}`, usedSlugs);
       const rawTitle = String(generated.title || "Visual Math Animation").trim();
@@ -511,7 +519,7 @@ Return ONLY valid JSON with this exact shape:
   }
   fs.mkdirSync(path.dirname(outputScenePath), { recursive: true });
   fs.copyFileSync(fallbackSourcePath, outputScenePath);
-  const validation = validateManimSceneFile(outputScenePath, minDurationSec);
+  const validation = validateManimSceneFile(outputScenePath, minDurationSec, maxWaitSec);
   if (!validation.valid) {
     throw new Error(`Fallback scene failed validation: ${validation.errors.join("; ")}`);
   }

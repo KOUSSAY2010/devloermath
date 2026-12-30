@@ -372,17 +372,17 @@ test("manual /long requires explicit admin confirmation before dispatching devlo
   );
   assert.equal(requests.length, 0);
 
-  // Admin /long prompts confirmation without dispatching yet
+  // Admin /long prompts confirmation without dispatching yet (defaults to auto)
   await handleUpdate(
     {
       update_id: 22,
-      message: { chat: { id: 6382268791 }, from: { id: 6382268791 }, text: "/long 10 fourier epicycles" },
+      message: { chat: { id: 6382268791 }, from: { id: 6382268791 }, text: "/long fourier epicycles" },
     },
     { config, telegram, mode: "polling", fetchImpl: mockFetch }
   );
   assert.equal(requests.length, 0, "/long must not dispatch before confirmation");
   assert.match(telegram.sent.at(-1).text, /تأكيد تشغيل فيديو طويل/);
-  assert.match(telegram.sent.at(-1).text, /10 دقائق/);
+  assert.match(telegram.sent.at(-1).text, /auto/);
 
   // Cancel clears pending request without dispatching
   await handleUpdate(
@@ -400,11 +400,11 @@ test("manual /long requires explicit admin confirmation before dispatching devlo
   assert.equal(requests.length, 0);
   assert.match(telegram.sent.at(-1).text, /تم إلغاء/);
 
-  // Re-prompt via /render_long and confirm
+  // Re-prompt via /render_long with explicit duration and confirm
   await handleUpdate(
     {
       update_id: 24,
-      message: { chat: { id: 6382268791 }, from: { id: 6382268791 }, text: "/render_long 12 laplace transform" },
+      message: { chat: { id: 6382268791 }, from: { id: 6382268791 }, text: "/render_long 4 laplace transform" },
     },
     { config, telegram, mode: "polling", fetchImpl: mockFetch }
   );
@@ -423,7 +423,7 @@ test("manual /long requires explicit admin confirmation before dispatching devlo
 
   assert.equal(requests.length, 1);
   assert.match(requests[0].url, /actions\/workflows\/devloermath-long\.yml\/dispatches$/);
-  assert.equal(requests[0].body.inputs.duration_min, "12");
+  assert.equal(requests[0].body.inputs.duration_min, "4");
   assert.equal(requests[0].body.inputs.topic, "laplace transform");
   assert.match(telegram.sent.at(-1).text, /تم إرسال أمر الفيديو الطويل/);
 });
@@ -443,7 +443,7 @@ test("stateless lc: callback works across Vercel cold-starts and /api/health lea
   });
   const telegram = createMockTelegram();
 
-  // Simulate cold-start: no prior /long in memory, direct lc:10:eigenvalues callback from admin
+  // Simulate cold-start: no prior /long in memory, direct lc:auto:eigenvalues callback from admin
   await handleUpdate(
     {
       update_id: 30,
@@ -451,14 +451,14 @@ test("stateless lc: callback works across Vercel cold-starts and /api/health lea
         id: "cq-cold",
         from: { id: 6382268791 },
         message: { chat: { id: 6382268791 } },
-        data: "lc:10:eigenvalues",
+        data: "lc:auto:eigenvalues",
       },
     },
     { config, telegram, mode: "webhook", fetchImpl: mockFetch }
   );
 
   assert.equal(requests.length, 1);
-  assert.equal(requests[0].body.inputs.duration_min, "10");
+  assert.equal(requests[0].body.inputs.duration_min, "auto");
   assert.equal(requests[0].body.inputs.topic, "eigenvalues");
 
   // Health route check
