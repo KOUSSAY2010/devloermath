@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 
 const IMAGE_MODELS = [
   "gemini-2.5-flash-image",
-  "gemini-2.0-flash-exp-image-generation",
+  "gemini-3.8-flash",
 ];
 
 function sanitizeSecret(text, secret) {

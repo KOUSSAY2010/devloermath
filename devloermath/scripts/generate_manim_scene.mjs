@@ -198,7 +198,7 @@ async function callGeminiJson(
   prompt,
   { temperature = 0.85, retries = 2, baseDelayMs = 600, timeoutMs = 45000, fetchImpl = globalThis.fetch } = {}
 ) {
-  const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  const models = ["gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-pro"];
   let lastError = null;
 
   for (const model of models) {
@@ -233,6 +233,7 @@ async function callGeminiJson(
           lastError = new Error(
             `Gemini ${model} HTTP ${response.status}: ${sanitizeSecret(errBody, apiKey)}`
           );
+          console.warn(`⚠️ [Gemini API] ${lastError.message}`);
           break; // try next model
         }
 
