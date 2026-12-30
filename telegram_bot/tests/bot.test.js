@@ -84,11 +84,11 @@ test("authorized admin can run /start, /status, /render, /alerts, /help", async 
   assert.match(telegram.sent[0].text, /6382268791/);
   assert.match(telegram.sent[1].text, /DEVLOERMATH_BOT_TOKEN/);
   assert.ok(!telegram.sent[1].text.includes("fake-token"), "must never leak token value");
-  assert.match(telegram.sent[2].text, /غير مضبوط بعد/);
+  assert.match(telegram.sent[2].text, /ربط GitHub غير مضبوط بعد/);
   assert.match(telegram.sent[3].text, /غير مضبوط بعد/);
 });
 
-test("authorized admin /render dispatches GitHub Actions and /alerts fetches latest run", async () => {
+test("authorized admin /render shows topic preview & privacy buttons, then dispatches on selection", async () => {
   const requests = [];
   const mockFetch = async (url, opts) => {
     requests.push({ url, method: opts.method, body: opts.body ? JSON.parse(opts.body) : null });
@@ -121,6 +121,7 @@ test("authorized admin /render dispatches GitHub Actions and /alerts fetches lat
   });
   const telegram = createMockTelegram();
 
+  // /render prompts with topic preview and privacy buttons without dispatching yet
   await handleUpdate(
     {
       update_id: 10,
@@ -128,6 +129,23 @@ test("authorized admin /render dispatches GitHub Actions and /alerts fetches lat
         chat: { id: 6382268791 },
         from: { id: 6382268791 },
         text: "/render fourier series epicycles",
+      },
+    },
+    { config, telegram, mode: "polling", fetchImpl: mockFetch }
+  );
+  assert.equal(requests.length, 0);
+  assert.match(telegram.sent[0].text, /الموضوع المقترح: fourier series epicycles/);
+  assert.match(telegram.sent[0].text, /المدة المتوقعة/);
+
+  // Clicking scheduled dispatches with privacy=scheduled
+  await handleUpdate(
+    {
+      update_id: 101,
+      callback_query: {
+        id: "cq-sch",
+        from: { id: 6382268791 },
+        message: { chat: { id: 6382268791 } },
+        data: "go:s:sch:40:fourier series epicycles",
       },
     },
     { config, telegram, mode: "polling", fetchImpl: mockFetch }
@@ -148,10 +166,10 @@ test("authorized admin /render dispatches GitHub Actions and /alerts fetches lat
   assert.equal(requests.length, 2);
   assert.match(requests[0].url, /actions\/workflows\/devloermath-video\.yml\/dispatches$/);
   assert.equal(requests[0].body.inputs.topic, "fourier series epicycles");
-  assert.match(telegram.sent[0].text, /تم إرسال أمر الرندر/);
-  assert.match(telegram.sent[1].text, /Run ID: 777/);
-  assert.match(telegram.sent[1].text, /success/);
-  assert.ok(!telegram.sent[0].text.includes("ghp-fake"), "must never leak GitHub token");
+  assert.equal(requests[0].body.inputs.privacy, "scheduled");
+  assert.match(telegram.sent[1].text, /مجدول/);
+  assert.match(telegram.sent[2].text, /Run ID: 777/);
+  assert.ok(!telegram.sent[1].text.includes("ghp-fake"), "must never leak GitHub token");
 });
 
 test("unauthorized users are strictly blocked on commands and callbacks", async () => {
@@ -372,7 +390,7 @@ test("manual /long requires explicit admin confirmation before dispatching devlo
   );
   assert.equal(requests.length, 0);
 
-  // Admin /long prompts confirmation without dispatching yet (defaults to auto)
+  // Admin /long prompts topic preview & privacy buttons without dispatching yet
   await handleUpdate(
     {
       update_id: 22,
@@ -380,9 +398,9 @@ test("manual /long requires explicit admin confirmation before dispatching devlo
     },
     { config, telegram, mode: "polling", fetchImpl: mockFetch }
   );
-  assert.equal(requests.length, 0, "/long must not dispatch before confirmation");
-  assert.match(telegram.sent.at(-1).text, /تأكيد تشغيل فيديو طويل/);
-  assert.match(telegram.sent.at(-1).text, /auto/);
+  assert.equal(requests.length, 0, "/long must not dispatch before privacy choice");
+  assert.match(telegram.sent.at(-1).text, /إعداد فيديو طويل/);
+  assert.match(telegram.sent.at(-1).text, /الموضوع المقترح: fourier epicycles/);
 
   // Cancel clears pending request without dispatching
   await handleUpdate(
@@ -400,7 +418,7 @@ test("manual /long requires explicit admin confirmation before dispatching devlo
   assert.equal(requests.length, 0);
   assert.match(telegram.sent.at(-1).text, /تم إلغاء/);
 
-  // Re-prompt via /render_long with explicit duration and confirm
+  // Re-prompt via /render_long with explicit duration and choose private
   await handleUpdate(
     {
       update_id: 24,
@@ -415,7 +433,7 @@ test("manual /long requires explicit admin confirmation before dispatching devlo
         id: "cq-confirm",
         from: { id: 6382268791 },
         message: { chat: { id: 6382268791 } },
-        data: "long_confirm",
+        data: "go:l:prv:4:laplace transform",
       },
     },
     { config, telegram, mode: "polling", fetchImpl: mockFetch }
@@ -424,11 +442,12 @@ test("manual /long requires explicit admin confirmation before dispatching devlo
   assert.equal(requests.length, 1);
   assert.match(requests[0].url, /actions\/workflows\/devloermath-long\.yml\/dispatches$/);
   assert.equal(requests[0].body.inputs.duration_min, "4");
+  assert.equal(requests[0].body.inputs.privacy, "private");
   assert.equal(requests[0].body.inputs.topic, "laplace transform");
-  assert.match(telegram.sent.at(-1).text, /تم إرسال أمر الفيديو الطويل/);
+  assert.match(telegram.sent.at(-1).text, /تم بدء رندر الفيديو الطويل/);
 });
 
-test("stateless lc: callback works across Vercel cold-starts and /api/health leaks no secrets", async () => {
+test("stateless go: callback works across Vercel cold-starts and /api/health leaks no secrets", async () => {
   const requests = [];
   const mockFetch = async (url, opts) => {
     requests.push({ url, method: opts.method, body: opts.body ? JSON.parse(opts.body) : null });
@@ -443,7 +462,7 @@ test("stateless lc: callback works across Vercel cold-starts and /api/health lea
   });
   const telegram = createMockTelegram();
 
-  // Simulate cold-start: no prior /long in memory, direct lc:auto:eigenvalues callback from admin
+  // Simulate cold-start: no prior /long in memory, direct go:l:pub:auto:eigenvalues callback from admin
   await handleUpdate(
     {
       update_id: 30,
@@ -451,7 +470,7 @@ test("stateless lc: callback works across Vercel cold-starts and /api/health lea
         id: "cq-cold",
         from: { id: 6382268791 },
         message: { chat: { id: 6382268791 } },
-        data: "lc:auto:eigenvalues",
+        data: "go:l:pub:auto:eigenvalues",
       },
     },
     { config, telegram, mode: "webhook", fetchImpl: mockFetch }
@@ -459,6 +478,7 @@ test("stateless lc: callback works across Vercel cold-starts and /api/health lea
 
   assert.equal(requests.length, 1);
   assert.equal(requests[0].body.inputs.duration_min, "auto");
+  assert.equal(requests[0].body.inputs.privacy, "public");
   assert.equal(requests[0].body.inputs.topic, "eigenvalues");
 
   // Health route check

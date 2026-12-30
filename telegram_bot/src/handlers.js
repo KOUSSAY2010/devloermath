@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { extractSender, isAuthorizedAdmin } from "./auth.js";
 import { getPublicConfigStatus } from "./config.js";
 import { dispatchLongWorkflow, dispatchWorkflow, getLatestWorkflowRun } from "./github.js";
+import { proposeTopicPreview } from "./gemini.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, "..", "..");
@@ -150,120 +151,138 @@ function parseLongArgs(rawArg) {
   return { durationMin: "auto", topic: trimmed };
 }
 
-function buildLongConfirmKeyboard(durationMin, topic) {
-  // Stateless callback_data (max 64 bytes) so confirmation survives Vercel cold starts
-  const prefix = `lc:${durationMin}:`;
-  const maxTopicBytes = 64 - Buffer.byteLength(prefix, "utf8");
-  let safeTopic = String(topic || "").trim().replace(/\s+/g, " ");
-  while (Buffer.byteLength(safeTopic, "utf8") > maxTopicBytes) {
-    safeTopic = safeTopic.slice(0, -1);
-  }
+const PRIVACY_MAP = {
+  pub: "public",
+  sch: "scheduled",
+  prv: "private",
+};
+
+const PRIVACY_LABEL_AR = {
+  public: "علني 🌍",
+  scheduled: "مجدول (+2 ساعة) 🕒",
+  private: "خاص 🔒",
+};
+
+function buildPublishPrivacyKeyboard(mode, durationMin, topic) {
+  const m = mode === "long" ? "l" : "s";
+  const d = mode === "long" ? String(durationMin || "auto") : "40";
+  const makeCb = (privCode) => {
+    const prefix = `go:${m}:${privCode}:${d}:`;
+    const maxBytes = 64 - Buffer.byteLength(prefix, "utf8");
+    let safeTopic = String(topic || "").trim().replace(/\s+/g, " ");
+    while (Buffer.byteLength(safeTopic, "utf8") > maxBytes) {
+      safeTopic = safeTopic.slice(0, -1);
+    }
+    return `${prefix}${safeTopic}`;
+  };
+
   return {
     inline_keyboard: [
       [
-        { text: "✅ تأكيد تشغيل الفيديو الطويل", callback_data: `${prefix}${safeTopic}` },
-        { text: "❌ إلغاء", callback_data: "long_cancel" },
+        { text: "🌍 علني (Public)", callback_data: makeCb("pub") },
+        { text: "🕒 مجدول", callback_data: makeCb("sch") },
+        { text: "🔒 خاص", callback_data: makeCb("prv") },
       ],
+      [{ text: "❌ إلغاء", callback_data: "long_cancel" }],
     ],
   };
 }
 
-function createLongConfirmation(config, adminId, rawArg) {
+async function createRenderConfirmation(config, adminId, { mode, rawArg, fetchImpl }) {
+  const isLong = mode === "long";
   const status = getPublicConfigStatus(config);
   if (!status.githubHookConfigured) {
     return {
       keyboard: MAIN_KEYBOARD,
       text: [
-        "🎥 فيديو طويل 16:9 (ربط GitHub غير مضبوط بعد)",
+        `${isLong ? "🎥 فيديو طويل 16:9" : "🎬 فيديو Shorts 9:16"} (ربط GitHub غير مضبوط بعد)`,
         "",
-        "لتشغيل الفيديو الطويل من تيليغرام، أضف في إعدادات Vercel:",
+        "أضف في إعدادات Vercel:",
         "• DEVLOERMATH_GITHUB_TOKEN",
         "• DEVLOERMATH_GITHUB_REPO=KOUSSAY2010/devloermath",
-        `• DEVLOERMATH_GITHUB_LONG_WORKFLOW=${status.githubLongWorkflow}`,
       ].join("\n"),
     };
   }
 
-  const { durationMin, topic } = parseLongArgs(rawArg);
+  const parsed = isLong ? parseLongArgs(rawArg) : { durationMin: "40", topic: String(rawArg || "").trim() };
+  const preview = await proposeTopicPreview({
+    apiKey: config.geminiApiKey,
+    mode,
+    topicHint: parsed.topic,
+    durationMin: parsed.durationMin,
+    fetchImpl,
+  });
+
   pendingLongRequests.set(String(adminId), {
-    durationMin,
-    topic,
+    mode,
+    durationMin: parsed.durationMin,
+    topic: preview.topic,
     createdAt: Date.now(),
   });
 
   return {
-    keyboard: buildLongConfirmKeyboard(durationMin, topic),
+    keyboard: buildPublishPrivacyKeyboard(mode, parsed.durationMin, preview.topic),
     text: [
-      "🎥 تأكيد تشغيل فيديو طويل (16:9)",
+      isLong ? "🎥 إعداد فيديو طويل (16:9 3D)" : "🎬 إعداد فيديو Shorts (9:16 3D)",
       "",
-      `• الـ Workflow: ${status.githubLongWorkflow}`,
-      "• الأبعاد: 1280x720 (16:9 3D)",
-      `• المدة: ${durationMin === "auto" ? "تلقائية حسب عمق الموضوع (auto)" : `${durationMin} دقائق`}`,
-      `• الموضوع: ${topic || "تلقائي (يختاره Gemini)"}`,
-      "• النشر: عام (public) بدون #Shorts",
+      `• الموضوع المقترح: ${preview.topic}`,
+      `• المدة المتوقعة: ${preview.estimatedDuration}`,
+      `• الـ Workflow: ${isLong ? status.githubLongWorkflow : status.githubWorkflow}`,
       "",
-      "اضغط «✅ تأكيد تشغيل الفيديو الطويل» للمتابعة أو «❌ إلغاء».",
+      "اختر حالة النشر على يوتيوب للبدء:",
     ].join("\n"),
   };
 }
 
-async function confirmLongDispatch(config, adminId, fetchImpl, callbackData = "long_confirm") {
-  const key = String(adminId);
-  let durationMin = "auto";
-  let topic = "";
-
-  if (callbackData.startsWith("lc:")) {
-    // Stateless path: works across Vercel cold-starts without in-memory state
-    const rest = callbackData.slice(3);
-    const colonIdx = rest.indexOf(":");
-    const durStr = colonIdx === -1 ? rest : rest.slice(0, colonIdx);
-    const embeddedTopic = colonIdx === -1 ? "" : rest.slice(colonIdx + 1);
-    durationMin =
-      durStr.toLowerCase() === "auto"
-        ? "auto"
-        : Math.max(2, Math.min(10, Math.round(Number(durStr) || 4)));
-
-    const pending = pendingLongRequests.get(key);
-    const warmValid = pending && Date.now() - pending.createdAt <= LONG_CONFIRM_TTL_MS;
-    topic = warmValid && pending.topic ? pending.topic : embeddedTopic;
-    pendingLongRequests.delete(key);
-  } else {
-    const pending = pendingLongRequests.get(key);
-    if (!pending || Date.now() - pending.createdAt > LONG_CONFIRM_TTL_MS) {
-      pendingLongRequests.delete(key);
-      return {
-        keyboard: MAIN_KEYBOARD,
-        text: "⌛ انتهت صلاحية طلب التأكيد أو لا يوجد طلب معلق. أرسل /long من جديد.",
-      };
-    }
-    durationMin = pending.durationMin;
-    topic = pending.topic;
-    pendingLongRequests.delete(key);
+async function executeConfirmedPublish(config, adminId, fetchImpl, callbackData) {
+  const parts = String(callbackData || "").split(":");
+  // Format: go:<s|l>:<pub|sch|prv>:<dur>:<topic...>
+  if (parts.length < 5 || parts[0] !== "go") {
+    return { keyboard: MAIN_KEYBOARD, text: "⚠️ بيانات التأكيد غير صالحة. أعد المحاولة بـ /render أو /long." };
   }
 
-  const res = await dispatchLongWorkflow(config, {
-    topic,
-    durationMin,
-    fetchImpl,
-  });
+  const mode = parts[1] === "l" ? "long" : "short";
+  const privacy = PRIVACY_MAP[parts[2]] || "public";
+  const durRaw = parts[3];
+  const embeddedTopic = parts.slice(4).join(":");
+
+  const key = String(adminId);
+  const pending = pendingLongRequests.get(key);
+  const warmValid = pending && pending.mode === mode && Date.now() - pending.createdAt <= LONG_CONFIRM_TTL_MS;
+  const topic = warmValid && pending.topic ? pending.topic : embeddedTopic;
+  const durationMin =
+    mode === "long"
+      ? durRaw.toLowerCase() === "auto"
+        ? "auto"
+        : Math.max(2, Math.min(10, Math.round(Number(durRaw) || 4)))
+      : "40";
+  pendingLongRequests.delete(key);
+
+  const res =
+    mode === "long"
+      ? await dispatchLongWorkflow(config, { topic, durationMin, privacy, fetchImpl })
+      : await dispatchWorkflow(config, { topic, privacy, fetchImpl });
 
   if (res.ok) {
     return {
       keyboard: MAIN_KEYBOARD,
       text: [
-        "🚀 تم إرسال أمر الفيديو الطويل بنجاح!",
-        `المستودع: ${res.repo}`,
-        `الـ Workflow: ${res.workflow} (${res.ref})`,
-        `المدة: ${res.durationMin === "auto" ? "تلقائية حسب الموضوع (auto)" : `${res.durationMin} دقائق`}`,
-        res.topic ? `الموضوع: ${res.topic}` : "الموضوع: تلقائي (يختاره Gemini)",
-        `الرابط: ${res.actionsUrl}`,
+        `🚀 تم بدء رندر ${mode === "long" ? "الفيديو الطويل (16:9)" : "الـ Shorts (9:16)"}!`,
+        `• الموضوع: ${res.topic || "تلقائي (Gemini)"}`,
+        `• الخصوصية المختارة: ${PRIVACY_LABEL_AR[privacy] || privacy}`,
+        mode === "long"
+          ? `• المدة: ${res.durationMin === "auto" ? "تلقائية حسب الموضوع" : `${res.durationMin} دقائق`}`
+          : "• المدة: ~40 ثانية",
+        `• السجلات: ${res.actionsUrl}`,
+        "",
+        "📩 سيصلك إشعار تلقائي بالرابط عند النشر أو سبب الخطأ إن وجد.",
       ].join("\n"),
     };
   }
 
   return {
     keyboard: MAIN_KEYBOARD,
-    text: `❌ فشل تشغيل فيديو طويل:\n${res.message}`,
+    text: `❌ فشل تشغيل الـ Workflow:\n${res.message}`,
   };
 }
 
@@ -343,27 +362,31 @@ export async function handleUpdate(
         replyText = formatStatusText(config, mode, startedAt);
         toast = "تم تحميل الحالة";
         break;
-      case "render":
-        replyText = await buildRenderReply(config, "", fetchImpl);
-        toast = "تمت معالجة طلب الرندر";
-        break;
-      case "long_prompt": {
-        const promptRes = createLongConfirmation(config, sender.userId, "");
+      case "render": {
+        const promptRes = await createRenderConfirmation(config, sender.userId, {
+          mode: "short",
+          rawArg: "",
+          fetchImpl,
+        });
         replyText = promptRes.text;
         replyMarkup = promptRes.keyboard;
-        toast = "بانتظار التأكيد";
+        toast = "اختر حالة النشر";
         break;
       }
-      case "long_confirm": {
-        const confirmRes = await confirmLongDispatch(config, sender.userId, fetchImpl, action);
-        replyText = confirmRes.text;
-        replyMarkup = confirmRes.keyboard;
-        toast = "تم تأكيد الفيديو الطويل";
+      case "long_prompt": {
+        const promptRes = await createRenderConfirmation(config, sender.userId, {
+          mode: "long",
+          rawArg: "",
+          fetchImpl,
+        });
+        replyText = promptRes.text;
+        replyMarkup = promptRes.keyboard;
+        toast = "اختر حالة النشر";
         break;
       }
       case "long_cancel":
         pendingLongRequests.delete(String(sender.userId));
-        replyText = "🛑 تم إلغاء تشغيل الفيديو الطويل.";
+        replyText = "🛑 تم إلغاء العملية.";
         toast = "تم الإلغاء";
         break;
       case "alerts":
@@ -375,11 +398,11 @@ export async function handleUpdate(
         toast = "تم تحميل المساعدة";
         break;
       default:
-        if (action.startsWith("lc:")) {
-          const confirmRes = await confirmLongDispatch(config, sender.userId, fetchImpl, action);
+        if (action.startsWith("go:")) {
+          const confirmRes = await executeConfirmedPublish(config, sender.userId, fetchImpl, action);
           replyText = confirmRes.text;
           replyMarkup = confirmRes.keyboard;
-          toast = "تم تأكيد الفيديو الطويل";
+          toast = "تم إرسال أمر النشر";
         } else {
           replyText = "⚠️ زر غير معروف. أرسل /help لعرض الأوامر المتاحة.";
           toast = "إجراء غير معروف";
@@ -415,12 +438,23 @@ export async function handleUpdate(
     case "/status":
       replyText = formatStatusText(config, mode, startedAt);
       break;
-    case "/render":
-      replyText = await buildRenderReply(config, commandArg, fetchImpl);
+    case "/render": {
+      const promptRes = await createRenderConfirmation(config, sender.userId, {
+        mode: "short",
+        rawArg: commandArg,
+        fetchImpl,
+      });
+      replyText = promptRes.text;
+      replyMarkup = promptRes.keyboard;
       break;
+    }
     case "/long":
     case "/render_long": {
-      const promptRes = createLongConfirmation(config, sender.userId, commandArg);
+      const promptRes = await createRenderConfirmation(config, sender.userId, {
+        mode: "long",
+        rawArg: commandArg,
+        fetchImpl,
+      });
       replyText = promptRes.text;
       replyMarkup = promptRes.keyboard;
       break;

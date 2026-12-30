@@ -24,10 +24,19 @@ on:
           - bilingual
         default: en
       use_fallback:
-        description: "Use built-in 5-minute fallback scene instead of Gemini"
+        description: "Use built-in fallback scene instead of Gemini"
         required: false
         type: boolean
         default: false
+      privacy:
+        description: "YouTube privacy: public, scheduled, or private"
+        required: false
+        type: choice
+        options:
+          - public
+          - scheduled
+          - private
+        default: public
 
 concurrency:
   group: devloermath-long-form-pipeline
@@ -76,7 +85,7 @@ jobs:
           python3 devloermath/scripts/validate_manim_scene.py devloermath/scenes/fallback_long_scene.py --min-duration 90 --max-wait 12
           node --check devloermath/scripts/generate_manim_scene.mjs
           node --check devloermath/scripts/pipeline.mjs
-          python3 -m py_compile devloermath/scripts/mix_chalk_sfx.py devloermath/scripts/upload_long_youtube.py auto_publish/scripts/upload_youtube.py
+          python3 -m py_compile devloermath/scripts/mix_chalk_sfx.py devloermath/scripts/publish_youtube.py devloermath/scripts/notify_telegram.py devloermath/scripts/upload_long_youtube.py auto_publish/scripts/upload_youtube.py
 
       - name: Run Devloer Math Long-Form Pipeline (16:9 Manim + Chalk SFX + Thumbnail + Metadata)
         env:
@@ -110,7 +119,7 @@ jobs:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-          DEVLOERMATH_YOUTUBE_PRIVACY: "public"
+          DEVLOERMATH_YOUTUBE_PRIVACY: ${{ inputs.privacy || 'public' }}
         run: |
           python3 -c "
           import os, sys
@@ -122,7 +131,19 @@ jobs:
               print('❌ Missing YouTube OAuth Secrets in GitHub Actions:', ', '.join(missing))
               sys.exit(1)
           "
-          python3 devloermath/scripts/upload_long_youtube.py devloermath/output/latest_long_metadata.json
+          python3 devloermath/scripts/publish_youtube.py devloermath/output/latest_long_metadata.json
+
+      - name: Notify Admin on Telegram (Success Link or Exact Error)
+        if: always()
+        env:
+          DEVLOERMATH_BOT_TOKEN: ${{ secrets.DEVLOERMATH_BOT_TOKEN }}
+          DEVLOERMATH_ADMIN_ID: "6382268791"
+          JOB_STATUS: ${{ job.status }}
+          VIDEO_MODE_LABEL: "Long-Form (16:9)"
+          PUBLISH_RESULT_FILE: "devloermath/output/publish_result.json"
+          GITHUB_RUN_URL: "https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          python3 devloermath/scripts/notify_telegram.py
 
       - name: Commit Updated Long-Form Pipeline State
         run: |

@@ -22,6 +22,7 @@ export function loadConfig(env = process.env) {
     botToken: String(env.DEVLOERMATH_BOT_TOKEN ?? "").trim(),
     adminId: rawAdminId,
     webhookSecret: String(env.DEVLOERMATH_WEBHOOK_SECRET ?? "").trim(),
+    geminiApiKey: String(env.DEVLOERMATH_GEMINI_API_KEY ?? env.GEMINI_API_KEY ?? "").trim(),
     // Stage 2 hook placeholders (read-only in Stage 1; never invoked automatically)
     githubToken: String(env.DEVLOERMATH_GITHUB_TOKEN ?? "").trim(),
     githubRepo: String(env.DEVLOERMATH_GITHUB_REPO ?? "").trim(),

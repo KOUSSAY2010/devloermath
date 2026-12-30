@@ -63,11 +63,12 @@ async function fetchWithRetry(
 
 export async function dispatchWorkflow(
   config,
-  { topic = "", useFallback = false, fetchImpl = globalThis.fetch, retries = 2, baseDelayMs = 400 } = {}
+  { topic = "", privacy = "public", useFallback = false, fetchImpl = globalThis.fetch, retries = 2, baseDelayMs = 400 } = {}
 ) {
   return _dispatchTargetWorkflow(config, {
     workflowName: config.githubWorkflow || "devloermath-video.yml",
     inputs: {
+      privacy: ["public", "scheduled", "private"].includes(privacy) ? privacy : "public",
       ...(topic ? { topic: String(topic).trim().slice(0, 140) } : {}),
       ...(useFallback ? { use_fallback: true } : {}),
     },
@@ -79,7 +80,7 @@ export async function dispatchWorkflow(
 
 export async function dispatchLongWorkflow(
   config,
-  { topic = "", durationMin = "auto", useFallback = false, fetchImpl = globalThis.fetch, retries = 2, baseDelayMs = 400 } = {}
+  { topic = "", durationMin = "auto", privacy = "public", useFallback = false, fetchImpl = globalThis.fetch, retries = 2, baseDelayMs = 400 } = {}
 ) {
   const isAuto = String(durationMin ?? "auto").trim().toLowerCase() === "auto" || !durationMin;
   const safeDuration = isAuto
@@ -89,6 +90,7 @@ export async function dispatchLongWorkflow(
     workflowName: config.githubLongWorkflow || "devloermath-long.yml",
     inputs: {
       duration_min: safeDuration,
+      privacy: ["public", "scheduled", "private"].includes(privacy) ? privacy : "public",
       ...(topic ? { topic: String(topic).trim().slice(0, 140) } : {}),
       ...(useFallback ? { use_fallback: true } : {}),
     },
@@ -142,6 +144,7 @@ async function _dispatchTargetWorkflow(
       workflow: workflowName,
       ref: config.githubRef || "main",
       topic: inputs.topic || "",
+      privacy: inputs.privacy || "public",
       durationMin: inputs.duration_min || null,
       actionsUrl: `https://github.com/${config.githubRepo}/actions/workflows/${workflowName}`,
     };

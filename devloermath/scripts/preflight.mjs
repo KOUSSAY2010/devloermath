@@ -124,6 +124,7 @@ function checkSyntax() {
     "telegram_bot/src/config.js",
     "telegram_bot/src/auth.js",
     "telegram_bot/src/github.js",
+    "telegram_bot/src/gemini.js",
     "telegram_bot/src/telegram.js",
     "telegram_bot/src/handlers.js",
     "telegram_bot/api/webhook.js",

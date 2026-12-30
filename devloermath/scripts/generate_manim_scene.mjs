@@ -396,20 +396,20 @@ export async function generateManimScene({
 
   const aspectPrompt = isLong
     ? `creating horizontal 16:9 (1280x720) high-retention 3D + 2D visual math & CS animations in Manim Community Edition for @DevloerMath (inspired by 3Blue1Brown / Gabriel's Horn paradox storytelling).`
-    : `creating vertical 9:16 animations in Manim Community Edition for @DevloerMath.`;
+    : `creating vertical 9:16 (1080x1920) high-retention 3D + 2D visual math & CS Shorts in Manim Community Edition for @DevloerMath (same shaded 3D / LaTeX / paradox storytelling style as Gabriel's Horn, framed tightly for vertical 9:16!).`;
   const frameReq = isLong
     ? `1. Pixel size 1280x720, frame_width=16, frame_height=9, background_color="#0D1117". Use ThreeDScene with ThreeDAxes, shaded/metallic Surface(resolution=(26, 22), checkerboard_colors=["#4ECDC4", "#1F6F78"]), ValueTracker disc/shell slicing or parameter sweeps, and add_fixed_in_frame_mobjects for crisp LaTeX derivations and concise bilingual EN/AR callouts!`
-    : `1. Pixel size 1080x1920, frame_width=9, frame_height=16, background_color="${config.video?.backgroundColor || "#141618"}".`;
+    : `1. Pixel size 1080x1920, frame_width=9, frame_height=16, background_color="#0D1117". Use ThreeDScene (or Scene with 3D-shaded geometry), ThreeDAxes/Axes, crisp LaTeX derivations, ValueTracker slicing/sweeps, and add_fixed_in_frame_mobjects for HUD/titles!`;
   const pacingReq = isLong
     ? `4. DYNAMIC TOPIC-DRIVEN PACING (ZERO DEAD AIR):
    - ${isAutoDuration ? "Size the total duration dynamically to the topic's natural depth (typically 105-160s for a crisp paradox/intuition, or 180-320s for a multi-step proof; strictly >= 90s)." : `Target ~${targetDuration}s (strictly >= ${minDurationSec}s).`}
    - Structure into high-retention beats: Intuition/3D Hook -> Formula -> Disc/Shell Slicing or Live Sweeps -> Limit/Numerical Check -> Real-vs-Math Paradox/Insight -> LIKE/COMMENT/SUBSCRIBE + Heart outro.
    - STRICT ANTI-FILLER: NEVER use self.wait(...) longer than 5 seconds, NEVER use repetitive wait loops, and keep continuous visual motion throughout.`
-    : `4. STRICT MULTI-BEAT PACING: Total animation duration MUST be strictly between 35 and 45 seconds (target ~${targetDuration}s, NEVER a short 8s clip). Use explicit numeric run_time=... on every self.play(...) and self.wait(...) across 4 beats:
-   - Beat 1 (~8s): Chalkboard grid, title, equation, axes & reference envelope/guide intro
-   - Beat 2 (~10s): Main mathematical curve/algorithm trace
-   - Beat 3 (~14s): Moving ValueTracker tangent/derivative/key-point callout animation
-   - Beat 4 (~8s): Insight summary text, @DevloerMath footer, and calm hold/loop outro`;
+    : `4. STRICT MULTI-BEAT PACING (ZERO DEAD AIR): Total animation duration MUST be 35-45s (target ~${targetDuration}s). Use explicit numeric run_time=... on every self.play(...) and self.wait(...) across 4 high-retention beats:
+   - Beat 1 (~8s): 3D/Visual Hook + formula
+   - Beat 2 (~11s): Core curve/surface slicing or parameter sweep
+   - Beat 3 (~13s): Paradox / numerical check / real-vs-math contrast
+   - Beat 4 (~8s): Key takeaway, LIKE/COMMENT/SUBSCRIBE + Heart outro (no self.wait > 4s)`;
 
   const buildPrompt = (extraExclusion = "") => `You are a visual math & computer science animator ${aspectPrompt}
 No voiceover! Pure chalkboard visual elegance (like 3Blue1Brown meets minimal blackboard geometry).

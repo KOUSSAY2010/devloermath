@@ -21,6 +21,15 @@ on:
         required: false
         type: boolean
         default: false
+      privacy:
+        description: "YouTube privacy: public, scheduled, or private"
+        required: false
+        type: choice
+        options:
+          - public
+          - scheduled
+          - private
+        default: public
   schedule:
     - cron: "0 8,16 * * *" # 2 Shorts per day: 09:00 AM & 17:00 PM local (UTC+1, 2h after 15:00 long-form)
 
@@ -71,7 +80,7 @@ jobs:
           python3 devloermath/scripts/validate_manim_scene.py devloermath/scenes/fallback_scene.py
           node --check devloermath/scripts/generate_manim_scene.mjs
           node --check devloermath/scripts/pipeline.mjs
-          python3 -m py_compile devloermath/scripts/mix_chalk_sfx.py auto_publish/scripts/upload_youtube.py
+          python3 -m py_compile devloermath/scripts/mix_chalk_sfx.py devloermath/scripts/publish_youtube.py devloermath/scripts/notify_telegram.py auto_publish/scripts/upload_youtube.py
 
       - name: Run Devloer Math Stage 2 Pipeline (Manim + Chalk SFX + Thumbnail + Metadata)
         env:
@@ -103,7 +112,7 @@ jobs:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-          DEVLOERMATH_YOUTUBE_PRIVACY: "public"
+          DEVLOERMATH_YOUTUBE_PRIVACY: ${{ inputs.privacy || 'public' }}
         run: |
           python3 -c "
           import os, sys
@@ -115,7 +124,19 @@ jobs:
               print('❌ Missing YouTube OAuth Secrets in GitHub Actions:', ', '.join(missing))
               sys.exit(1)
           "
-          python3 auto_publish/scripts/upload_youtube.py devloermath/output/latest_metadata.json
+          python3 devloermath/scripts/publish_youtube.py devloermath/output/latest_metadata.json
+
+      - name: Notify Admin on Telegram (Success Link or Exact Error)
+        if: always()
+        env:
+          DEVLOERMATH_BOT_TOKEN: ${{ secrets.DEVLOERMATH_BOT_TOKEN }}
+          DEVLOERMATH_ADMIN_ID: "6382268791"
+          JOB_STATUS: ${{ job.status }}
+          VIDEO_MODE_LABEL: "Shorts (9:16)"
+          PUBLISH_RESULT_FILE: "devloermath/output/publish_result.json"
+          GITHUB_RUN_URL: "https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          python3 devloermath/scripts/notify_telegram.py
 
       - name: Commit Updated Pipeline State
         run: |
