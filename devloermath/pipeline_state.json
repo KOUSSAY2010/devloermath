@@ -2,20 +2,24 @@
   "usedSlugs": [
     "damped-wave-envelope",
     "damped-wave-envelope-2",
-    "damped-wave-envelope-3"
+    "damped-wave-envelope-3",
+    "cardioid-caustic-envelope"
   ],
   "usedTitles": [
-    "Damped Harmonic Wave & Exponential Envelope"
+    "Damped Harmonic Wave & Exponential Envelope",
+    "Cardioid Reflection Caustic"
   ],
   "usedTopics": [
-    "40 callout complete constrains damped decay derivative envelope exploring exponential harmonic local moving peak readout second sine tangent wave"
+    "40 callout complete constrains damped decay derivative envelope exploring exponential harmonic local moving peak readout second sine tangent wave",
+    "bright cardioid caustic cusp envelope exploration forming inside light rays reflecting reflection shaped"
   ],
   "topicHashes": [
-    "456db087bf192c5e"
+    "456db087bf192c5e",
+    "611bf947c2573d1a"
   ],
-  "runCount": 3,
-  "lastRunAt": "2026-12-29T17:18:10.092Z",
-  "lastOutput": "/home/runner/work/devloermath/devloermath/devloermath/output/damped-wave-envelope-3_final.mp4",
+  "runCount": 4,
+  "lastRunAt": "2026-12-30T08:15:30.348Z",
+  "lastOutput": "/home/runner/work/devloermath/devloermath/devloermath/output/cardioid-caustic-envelope_final.mp4",
   "lastThumbnail": "/home/runner/work/devloermath/devloermath/devloermath/output/thumbnail.jpg",
-  "lastTitle": "When an exponential cage traps a sine wave 📉"
+  "lastTitle": "Cardioid Light Caustic 💡"
 }
