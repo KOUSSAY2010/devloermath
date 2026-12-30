@@ -166,6 +166,22 @@ def validate_scene_source(
                 errors.append(f"Forbidden method call '.{node.func.attr}()' at line {node.lineno}.")
             elif isinstance(node.func, ast.Attribute) and node.func.attr == "play":
                 play_duration += _extract_numeric_run_time(node, default=1.0)
+            elif isinstance(node.func, ast.Name) and node.func.id in {
+                "Axes",
+                "ThreeDAxes",
+                "NumberPlane",
+                "Line",
+                "DashedLine",
+                "Arrow",
+                "Vector",
+                "ParametricFunction",
+                "Surface",
+            }:
+                for kw in node.keywords:
+                    if kw.arg in {"width", "height"}:
+                        errors.append(
+                            f"Invalid Manim kwarg '{kw.arg}=' on {node.func.id}() at line {node.lineno}; use stroke_width / x_length / y_length."
+                        )
             elif isinstance(node.func, ast.Attribute) and node.func.attr == "wait":
                 w_dur = _extract_numeric_run_time(node, default=1.0)
                 wait_duration += w_dur

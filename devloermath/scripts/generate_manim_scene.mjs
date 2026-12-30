@@ -430,6 +430,7 @@ ${pacingReq}
 6. NEVER import os, sys, subprocess, pathlib, urllib, requests, or call eval/exec/open.
 7. Include a clean title at top, formula via MathTex or Text, main animated curve/diagram, optional ValueTracker moving dot/tangent, and subtle "@DevloerMath" footer.
 8. Avoid fragile external files/SVGs/images.
+9. MANIM CE API SAFETY: NEVER pass 'width=' or 'height=' to Axes, ThreeDAxes, NumberPlane, Line, DashedLine, Arrow, Surface, or inside axis_config/background_line_style (use 'stroke_width=', 'x_length=', 'y_length=', 'z_length=', or '.scale_to_fit_width(...)'). Use 'x_range' and 'y_range' on Axes/NumberPlane.
 
 Return ONLY valid JSON with this exact shape:
 {
